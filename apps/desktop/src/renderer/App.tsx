@@ -1,13 +1,15 @@
+import { SettingsDialog } from './SettingsDialog'
 import { dueCards, dueLabel } from '../shared/queue'
 import { useState, useEffect } from 'react'
 import { DeckDialog } from './DeckDialog'
-import { Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
+import { Settings, Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
 import { CardDialog, type EditCard } from './CardDialog'
 import { Study } from './Study'
 import { change, navigate, startPractice, useView } from './store'
 
 export function App() {
   const { library, today, deckId, collapsed, practice, selected } = useView()
+  const [settings, setSettings] = useState(false)
   const [editor, setEditor] = useState<EditCard | null>(null)
   const [editing, setEditing] = useState<'new' | 'edit' | null>(null)
   const [error, setError] = useState('')
@@ -51,7 +53,9 @@ export function App() {
           <Folder /><span className="truncate">{item.name}</span><small>{counts.get(item.id) ?? 0}</small>
         </button>)}
       </nav>
+      <button className="settings" onClick={() => setSettings(true)}><Settings />模型设置</button>
     </aside>}
+    {settings && <SettingsDialog close={() => setSettings(false)} />}
     <main className={collapsed ? 'collapsed' : ''}>
       <header>
         <button aria-label="切换侧栏" onClick={() => useView.setState({ collapsed: !collapsed })}><PanelLeft /></button>

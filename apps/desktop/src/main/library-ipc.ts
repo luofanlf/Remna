@@ -1,3 +1,4 @@
+import { probe, save, service, settings } from './provider'
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { actionSchema, reference } from '../shared/library'
 import type { openLibrary } from './database'
@@ -8,6 +9,18 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
       throw new Error('窗口已失效')
     }
   }
+  ipcMain.handle('settings', (event, kind) => {
+    check(event)
+    return settings(service.parse(kind))
+  })
+  ipcMain.handle('configure', (event, kind, update) => {
+    check(event)
+    return save(service.parse(kind), update)
+  })
+  ipcMain.handle('probe', (event, update) => {
+    check(event)
+    return probe(update)
+  })
   ipcMain.handle('preview', (event, input: unknown) => {
     check(event)
     return library.preview(reference.parse(input))
@@ -30,6 +43,9 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     }
   })
   window.once('closed', () => {
+    ipcMain.removeHandler('settings')
+    ipcMain.removeHandler('configure')
+    ipcMain.removeHandler('probe')
     ipcMain.removeHandler('library')
     ipcMain.removeHandler('answer')
     ipcMain.removeHandler('preview')

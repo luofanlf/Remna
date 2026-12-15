@@ -1,3 +1,4 @@
+import type { Kind, Settings, Update } from "./ai"
 import { z } from 'zod'
 
 export interface Deck {
@@ -47,6 +48,9 @@ export interface Preview {
 declare global {
   interface Window {
     remna: {
+      settings: (kind: Kind) => Promise<Settings>
+      configure: (kind: Kind, update: Update) => Promise<Settings>
+      probe: (update: Update) => Promise<string>
       library: (request: LibraryAction) => Promise<Library>
       preview: (card: Reference) => Promise<Preview>
       answer: (card: Reference) => Promise<string>

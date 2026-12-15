@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { LibraryAction, Reference } from '../shared/library'
 
 contextBridge.exposeInMainWorld('remna', {
+  settings: kind => ipcRenderer.invoke('settings', kind),
+  configure: (kind, update) => ipcRenderer.invoke('configure', kind, update),
+  probe: update => ipcRenderer.invoke('probe', update),
   library: (request: LibraryAction) => ipcRenderer.invoke('library', request),
   preview: (card: Reference) => ipcRenderer.invoke('preview', card),
   answer: (card: Reference) => ipcRenderer.invoke('answer', card)
