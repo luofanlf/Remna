@@ -1,3 +1,4 @@
+import type { Source } from './document'
 import { feedbackSchema, type Feedback, type Kind, type Settings, type Update } from './ai'
 import { z } from 'zod'
 
@@ -52,6 +53,9 @@ export interface Preview {
 declare global {
   interface Window {
     remna: {
+      addDocument: (input: Omit<Source, 'id'>) => Promise<{ source: Source; existing: boolean }>
+      document: (id: string) => Promise<Source>
+      documents: () => Promise<Pick<Source, 'id' | 'title'>[]>
       transcribe: (bytes: Uint8Array) => Promise<string>
       grade: (card: Reference, response: string) => Promise<Feedback>
       cancelGrade: () => Promise<void>

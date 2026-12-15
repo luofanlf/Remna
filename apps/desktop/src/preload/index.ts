@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { LibraryAction, Reference } from '../shared/library'
 
 contextBridge.exposeInMainWorld('remna', {
+  addDocument: input => ipcRenderer.invoke('addDocument', input),
+  document: id => ipcRenderer.invoke('document', id),
+  documents: () => ipcRenderer.invoke('documents'),
   transcribe: bytes => ipcRenderer.invoke('transcribe', bytes),
   grade: (card, response) => ipcRenderer.invoke('grade', card, response),
   cancelGrade: () => ipcRenderer.invoke('cancelGrade'),

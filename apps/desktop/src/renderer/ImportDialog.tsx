@@ -1,0 +1,77 @@
+import { useEffect, useRef, useState } from 'react'
+import { FileText, Upload } from 'lucide-react'
+import { splitText, type Section, type Source } from '../shared/document'
+import { parseFile } from './parse'
+
+export function ImportDialog({ close }: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const [existing, setExisting] = useState<Pick<Source, 'id' | 'title'>[]>([])
+  const [source, setSource] = useState<Source>()
+  const [paste, setPaste] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    dialog.current?.showModal()
+    void window.remna.documents().then(setExisting).catch(() => setMessage('无法读取本地资料'))
+  }, [])
+
+  async function load(read: () => Promise<Source>, message = '') {
+    setBusy(true)
+    setMessage(message)
+    try {
+      const data = await read()
+      setSource(data)
+    } catch (err) {
+      setMessage(String(err).split('Error: ').pop() || '导入失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function add(title: string, sections: Section[]) {
+    if (!sections.length) throw new Error('未提取到文字，请使用文本型 PDF 或粘贴内容')
+    const result = await window.remna.addDocument({ title, sections })
+    setMessage(result.existing ? '已找到相同内容，使用已有资料' : '已保存到本机')
+    setExisting(await window.remna.documents())
+    return result.source
+  }
+
+  return <dialog ref={dialog} onCancel={close} className="wide" aria-label="导入资料">
+    <div className="import-pane">
+      <div className="row"><h2 className="truncate">{source?.title ?? '导入资料'}</h2>
+        <button className="quiet shrink-0" onClick={close}>关闭</button>
+      </div>
+      {message && <p role="status">{message}</p>}
+      {source ? <>
+        <details open>
+          <summary>原文预览 · {source.sections.length} 段</summary>
+          <div className="source">
+            {source.sections.map((part,i) => <section key={i}>
+              <small>{part.location}</small><p>{part.text}</p>
+            </section>)}
+          </div>
+        </details>
+        <button onClick={() => { setSource(undefined); setMessage('') }}>返回资料列表</button>
+      </> : <>
+        <input hidden ref={file} type="file" aria-label="选择资料文件" accept=".md,.markdown,.txt,.pdf"
+          onChange={event => {
+            const selected = event.target.files?.[0]
+            event.target.value = ''
+            if (selected) void load(async () => add(selected.name, await parseFile(selected)), '正在读取…')
+          }} />
+        <button disabled={busy} className="outline-btn" onClick={() => file.current?.click()}>
+          <Upload />选择 Markdown、TXT 或 PDF
+        </button>
+        <label>粘贴文本<textarea rows={5} value={paste} onChange={event => setPaste(event.target.value)} /></label>
+        <button className="primary" disabled={busy || !paste.trim()} onClick={() =>
+          load(() => add(paste.trim().split('\n')[0].slice(0, 40), splitText(paste)))}>保存并预览</button>
+        {!!existing.length && <div><small>本地资料</small>
+          {existing.map(doc => <button key={doc.id} disabled={busy} className="w-full justify-start"
+            onClick={() => load(() => window.remna.document(doc.id))}><FileText /><span className="truncate">{doc.title}</span></button>)}
+        </div>}
+      </>}
+    </div>
+  </dialog>
+}

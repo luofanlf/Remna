@@ -1,3 +1,4 @@
+import { documentSchema, documents } from './documents'
 import { reviews, reviewSchema } from './reviews'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
@@ -42,7 +43,8 @@ const migrations = [
   );
   CREATE INDEX practice_dates ON practice_logs(card_id, practiced_at);`,
   `ALTER TABLE review_logs ADD COLUMN grading TEXT;
-   ALTER TABLE practice_logs ADD COLUMN grading TEXT;`
+   ALTER TABLE practice_logs ADD COLUMN grading TEXT;`,
+  documentSchema
 ]
 
 export function openLibrary(path: string) {
@@ -131,6 +133,7 @@ export function openLibrary(path: string) {
   }
   return {
     read: snapshot,
+    documents: documents(sqlite),
     content,
     preview: review.preview,
     write: sqlite.transaction(apply).immediate,

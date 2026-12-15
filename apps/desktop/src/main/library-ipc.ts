@@ -1,3 +1,4 @@
+
 import { transcribe } from './provider'
 import { z } from 'zod'
 import { grade } from './grading'
@@ -53,6 +54,18 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
       throw new Error('录音为空或过长，请重新录制')
     return transcribe(audio)
   })
+  ipcMain.handle('addDocument', (event, input) => {
+    check(event)
+    return library.documents.add(input)
+  })
+  ipcMain.handle('document', (event, id) => {
+    check(event)
+    return library.documents.get(z.string().length(64).parse(id))
+  })
+  ipcMain.handle('documents', event => {
+    check(event)
+    return library.documents.list()
+  })
   ipcMain.handle('preview', (event, input: unknown) => {
     check(event)
     return library.preview(reference.parse(input))
@@ -81,6 +94,9 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     ipcMain.removeHandler('grade')
     ipcMain.removeHandler('cancelGrade')
     ipcMain.removeHandler('transcribe')
+    ipcMain.removeHandler('addDocument')
+    ipcMain.removeHandler('document')
+    ipcMain.removeHandler('documents')
     ipcMain.removeHandler('library')
     ipcMain.removeHandler('answer')
     ipcMain.removeHandler('preview')
