@@ -8,7 +8,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "postinstall": "electron-builder install-app-deps",
-    "pack": "electron-vite build && electron-builder --mac --dir"
+    "pack": "electron-vite build && electron-builder --mac --dir",
+    "test": "vitest run"
   },
   "dependencies": {
     "lucide-react": "^0.577.0",
@@ -17,7 +18,8 @@
     "zustand": "^5.1.0",
     "better-sqlite3": "^12.6.2",
     "drizzle-orm": "^0.45.1",
-    "zod": "^4.3.6"
+    "zod": "^4.3.6",
+    "ts-fsrs": "^5.2.3"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",
@@ -29,7 +31,8 @@
     "@tailwindcss/vite": "^4.3.5",
     "tailwindcss": "^4.3.5",
     "@types/better-sqlite3": "^7.6.13",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "vitest": "^4.0.16"
   },
   "description": "Remna 学习卡片",
   "author": "luofanlf",

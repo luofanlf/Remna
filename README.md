@@ -27,6 +27,7 @@ pnpm dev
 
 ```sh
 pnpm typecheck
+pnpm test
 pnpm build
 pnpm e2e
 ```

@@ -6,6 +6,7 @@
     "dev": "pnpm --filter remna dev",
     "build": "pnpm --filter remna build",
     "typecheck": "tsc --noEmit",
+    "test": "pnpm --filter remna test",
     "e2e": "pnpm build && playwright test"
   },
   "devDependencies": {
