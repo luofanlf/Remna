@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { grade } from './grading'
 import { probe, save, service, settings } from './provider'
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { actionSchema, reference } from '../shared/library'
@@ -21,13 +23,36 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     check(event)
     return probe(update)
   })
+  let grading: AbortController | undefined
+  window.once('closed', () => grading?.abort())
+  ipcMain.handle('cancelGrade', event => {
+    check(event)
+    grading?.abort()
+  })
+  ipcMain.handle('grade', async (event, raw, text) => {
+    check(event)
+    const card = reference.parse(raw)
+    const response = z.string().trim().min(1).max(20000).parse(text)
+    const { front, back } = library.content(card)
+    grading?.abort()
+    const controller = new AbortController()
+    grading = controller
+    try {
+      const feedback = await grade(front, back, response, controller.signal)
+      controller.signal.throwIfAborted()
+      library.content(card)
+      return feedback
+    } finally {
+      if (grading === controller) grading = undefined
+    }
+  })
   ipcMain.handle('preview', (event, input: unknown) => {
     check(event)
     return library.preview(reference.parse(input))
   })
   ipcMain.handle('answer', (event, input: unknown) => {
     check(event)
-    return library.answer(reference.parse(input))
+    return library.content(reference.parse(input)).back
   })
   ipcMain.handle('library', (event, input: unknown) => {
     check(event)
@@ -46,6 +71,8 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     ipcMain.removeHandler('settings')
     ipcMain.removeHandler('configure')
     ipcMain.removeHandler('probe')
+    ipcMain.removeHandler('grade')
+    ipcMain.removeHandler('cancelGrade')
     ipcMain.removeHandler('library')
     ipcMain.removeHandler('answer')
     ipcMain.removeHandler('preview')

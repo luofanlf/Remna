@@ -40,7 +40,9 @@ const migrations = [
     attempt_id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
     practiced_at INTEGER NOT NULL, card_revision INTEGER NOT NULL
   );
-  CREATE INDEX practice_dates ON practice_logs(card_id, practiced_at);`
+  CREATE INDEX practice_dates ON practice_logs(card_id, practiced_at);`,
+  `ALTER TABLE review_logs ADD COLUMN grading TEXT;
+   ALTER TABLE practice_logs ADD COLUMN grading TEXT;`
 ]
 
 export function openLibrary(path: string) {
@@ -75,22 +77,22 @@ export function openLibrary(path: string) {
     return and(eq(cards.id, card.id), eq(cards.revision, card.revision))
   }
   const conflict = '卡片已更改或删除，请重新打开'
-  function answer(card: Reference) {
-    const record = db.select({ back: cards.back }).from(cards).where(match(card)).get()
+  function content(card: Reference) {
+    const record = db.select({ front: cards.front, back: cards.back }).from(cards).where(match(card)).get()
     if (!record) throw new Error(conflict)
-    return record.back
+    return record
   }
 
   function apply(action: LibraryAction) {
     switch (action.op) {
       case 'practice':
-        answer(action)
-        sqlite.prepare(`INSERT INTO practice_logs(attempt_id,card_id,practiced_at,card_revision)
-          VALUES (?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING`)
-          .run(action.attempt, action.id, Date.now(), action.revision)
+        content(action)
+        sqlite.prepare(`INSERT INTO practice_logs(attempt_id,card_id,practiced_at,card_revision,grading)
+          VALUES (?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING`)
+          .run(action.attempt, action.id, Date.now(), action.revision, JSON.stringify(action.result ?? null))
         break
       case 'rate':
-        review.confirm(action.attempt, action.grade)
+        review.confirm(action.attempt, action.grade, action.result)
         break
       case 'addCard': {
         const { deckId, front, back } = action
@@ -129,7 +131,7 @@ export function openLibrary(path: string) {
   }
   return {
     read: snapshot,
-    answer,
+    content,
     preview: review.preview,
     write: sqlite.transaction(apply).immediate,
     close: () => sqlite.close()

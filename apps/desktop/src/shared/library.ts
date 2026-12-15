@@ -1,4 +1,4 @@
-import type { Kind, Settings, Update } from "./ai"
+import { feedbackSchema, type Feedback, type Kind, type Settings, type Update } from './ai'
 import { z } from 'zod'
 
 export interface Deck {
@@ -26,10 +26,14 @@ const id = z.uuid()
 const fields = { deckId: id, front: z.string().trim().min(1).max(4000), back: z.string().trim().min(1).max(20000) }
 export const reference = z.object({ id, revision: z.int().positive() })
 export type Reference = z.infer<typeof reference>
+const result = z.object({
+  response: z.string().max(20000),
+  feedback: feedbackSchema
+}).optional()
 export const actionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('list') }),
-  reference.extend({ op: z.literal('practice'), attempt: id }),
-  z.object({ op: z.literal('rate'), attempt: id, grade: z.int().min(1).max(4) }),
+  reference.extend({ op: z.literal('practice'), attempt: id, result }),
+  z.object({ op: z.literal('rate'), attempt: id, result, grade: z.int().min(1).max(4) }),
   z.object({ op: z.literal('addCard'), ...fields }),
   reference.extend({ op: z.literal('editCard'), ...fields }),
   reference.extend({ op: z.literal('deleteCard') }),
@@ -48,6 +52,8 @@ export interface Preview {
 declare global {
   interface Window {
     remna: {
+      grade: (card: Reference, response: string) => Promise<Feedback>
+      cancelGrade: () => Promise<void>
       settings: (kind: Kind) => Promise<Settings>
       configure: (kind: Kind, update: Update) => Promise<Settings>
       probe: (update: Update) => Promise<string>

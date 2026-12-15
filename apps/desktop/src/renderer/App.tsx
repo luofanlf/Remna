@@ -9,7 +9,7 @@ import { change, navigate, startPractice, useView } from './store'
 
 export function App() {
   const { library, today, deckId, collapsed, practice, selected } = useView()
-  const [settings, setSettings] = useState(false)
+  const settings = useView(state => state.settingsOpen)
   const [editor, setEditor] = useState<EditCard | null>(null)
   const [editing, setEditing] = useState<'new' | 'edit' | null>(null)
   const [error, setError] = useState('')
@@ -53,9 +53,9 @@ export function App() {
           <Folder /><span className="truncate">{item.name}</span><small>{counts.get(item.id) ?? 0}</small>
         </button>)}
       </nav>
-      <button className="settings" onClick={() => setSettings(true)}><Settings />模型设置</button>
+      <button className="settings" onClick={() => useView.setState({ settingsOpen: true })}><Settings />模型设置</button>
     </aside>}
-    {settings && <SettingsDialog close={() => setSettings(false)} />}
+    {settings && <SettingsDialog close={() => useView.setState({ settingsOpen: false })} />}
     <main className={collapsed ? 'collapsed' : ''}>
       <header>
         <button aria-label="切换侧栏" onClick={() => useView.setState({ collapsed: !collapsed })}><PanelLeft /></button>

@@ -9,6 +9,7 @@ interface View {
   practice: string[] | null
   selected: string | null
   collapsed: boolean
+  settingsOpen: boolean
 }
 
 export const useView = create<View>(() => ({
@@ -17,6 +18,7 @@ export const useView = create<View>(() => ({
   today: false,
   selected: null,
   practice: null,
+  settingsOpen: false,
   collapsed: false
 }))
 

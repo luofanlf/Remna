@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import type { Grading } from '../shared/ai'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, RotateCcw } from 'lucide-react'
 import { intervalLabel } from '../shared/queue'
 import type { CardSummary, Preview } from '../shared/library'
@@ -18,6 +19,17 @@ export function Study({ cards, selected, edit }: Props) {
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
   const [back, setBack] = useState('')
+  const [ai, setAi] = useState(true)
+  const [configured, setConfigured] = useState(false)
+  const [response, setResponse] = useState('')
+  const [result, setResult] = useState<Grading>()
+  const [grading, setGrading] = useState(false)
+  const suggested = result?.feedback.suggestedRating
+  const settingsOpen = useView(state => state.settingsOpen)
+  useEffect(() => {
+    void window.remna.settings('text').then(settings => setConfigured(!!settings.base)).catch(() => setConfigured(false))
+  }, [settingsOpen])
+  useEffect(() => () => { void window.remna.cancelGrade() }, [])
   const [error, setError] = useState('')
   const index = cards.findIndex(card => card.id === selected)
   const card = cards[index]
@@ -40,13 +52,29 @@ export function Study({ cards, selected, edit }: Props) {
     }
   }
 
+  async function submit() {
+    if (grading || !response.trim()) return
+    setGrading(true)
+    setError('')
+    try {
+      const feedback = await window.remna.grade({ id: card.id, revision: card.revision }, response)
+      setResult({ response, feedback })
+      await open(false)
+    } catch (err) {
+      setError(String(err).split('Error: ').pop() || '批改失败，请重试或查看背面自评')
+    } finally {
+      setGrading(false)
+    }
+  }
+
   async function rate(grade: number) {
     if (!preview || busy) return
     setBusy(true)
     try {
-      await change({ op: 'rate', attempt: preview.attempt, grade })
+      await change({ op: 'rate', attempt: preview.attempt, grade, result })
     } catch (err) {
       setBack('')
+      setResult(undefined)
       setPreview(undefined)
       setError(String(err))
     } finally {
@@ -58,7 +86,7 @@ export function Study({ cards, selected, edit }: Props) {
     if (busy) return
     setBusy(true)
     try {
-      await change({ op: 'practice', id: card.id, revision: card.revision, attempt })
+      await change({ op: 'practice', id: card.id, revision: card.revision, attempt, result })
     } catch (err) {
       setError(String(err))
     } finally {
@@ -77,6 +105,10 @@ export function Study({ cards, selected, edit }: Props) {
       {practice ? <small>自由加练 · 保留原复习时间</small> :
         <button className="quiet" onClick={() => open(true)}><Pencil />编辑卡片</button>}
     </div>
+    {configured && !back && <div className="switch w-fit">
+      <button disabled={grading} aria-pressed={ai} onClick={() => setAi(true)}>AI 批改</button>
+      <button disabled={grading} aria-pressed={!ai} onClick={() => setAi(false)}>自评</button>
+    </div>}
     <article className="flash">
       <div className="row">
         <small>{back ? '背面' : '正面'}</small>
@@ -90,18 +122,36 @@ export function Study({ cards, selected, edit }: Props) {
         <h2>{card.front}</h2>
         <small>参考答案</small>
         <p>{back}</p>
+        {result && <div className="feedback">
+          <small>你的回答</small><p>{result.response}</p>
+          <small>AI 批改</small><p>{result.feedback.feedback}</p>
+          {!!result.feedback.covered.length && <p>已答对　{result.feedback.covered.join('、')}</p>}
+          {!!result.feedback.missing.length && <p>遗漏　{result.feedback.missing.join('、')}</p>}
+          {!!result.feedback.errors.length && <p>需纠正　{result.feedback.errors.join('、')}</p>}
+        </div>}
         {practice && <button className="primary" disabled={busy} onClick={finishPractice}>
           {index + 1 === cards.length ? '完成加练' : '下一张'}
         </button>}
-        <button className="quiet" onClick={() => { setBack(''); setPreview(undefined) }}><RotateCcw />回到正面</button>
+        <button className="quiet" onClick={() => { setBack(''); setPreview(undefined); setResult(undefined) }}><RotateCcw />回到正面</button>
       </> : <>
         <div className="question"><h1>{card.front}</h1></div>
-        <button className="primary" onClick={() => open(false)}>查看背面</button>
+        <button disabled={grading} className={configured && ai ? "quiet" : "primary"} onClick={() => { setResult(undefined); void open(false) }}>查看背面</button>
       </>}
       {error && <p role="alert">{error}</p>}
     </article>
+    {configured && ai && !back && <div className="answer-box">
+      <textarea aria-label="你的回答" value={response} maxLength={20000} disabled={grading}
+        rows={3} placeholder="输入你的回答…" onChange={event => setResponse(event.target.value)} />
+      <div className="row">
+        <small>按卡片背面批改</small>
+        {grading ? <button onClick={() => window.remna.cancelGrade()}>取消批改</button> :
+          <button className="primary" disabled={!response.trim()} onClick={submit}>提交批改</button>}
+      </div>
+    </div>}
     {preview && <section className="schedule">
-      <small>下次复习 · FSRS</small>
+      <div className="row"><small>下次复习 · FSRS</small>
+        {suggested && <small>AI 建议 · {suggested === 'again' ? '重来' : '良好'}</small>}
+      </div>
       <div className="ratings">
         {preview.choices.map(({ grade, dueAt }) => <button key={grade} disabled={busy}
           title={new Date(dueAt).toLocaleString()} onClick={() => rate(grade)}>

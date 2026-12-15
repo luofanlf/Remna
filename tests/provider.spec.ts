@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { test, expect, _electron as electron } from '@playwright/test'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,12 +7,13 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 
-test('模型探测、密钥隔离、重启与服务地址绑定', async () => {
+test('模型设置、重启、批改取消、异常重试、参考答案与评级覆盖', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'remna-model-'))
   const desktop = resolve('apps/desktop')
   const binary = process.env.REMNA_PACKAGED
   const executablePath = binary || join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
   const key = crypto.randomUUID()
+  const requests: { front: string; back: string; response: string }[] = []
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer ' + key) {
       res.writeHead(401).end()
@@ -20,6 +22,18 @@ test('模型探测、密钥隔离、重启与服务地址绑定', async () => {
     let body = ''
     for await (const chunk of req) body += chunk
     const payload = JSON.parse(body)
+    if (payload.messages[0].role === 'system') {
+      const input = JSON.parse(payload.messages[1].content)
+      requests.push(input)
+      if (input.response === '慢响应') await new Promise(resolve => setTimeout(resolve, 800))
+      const valid = JSON.stringify({
+        verdict: 'correct', feedback: '含义一致', suggestedRating: 'good',
+        covered: ['快照'], missing: [], errors: []
+      })
+      const content = input.response === '失败示例' ? 'invalid' : valid
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }))
+      return
+    }
     const message = payload.tools ? {
       tool_calls: [{ id: '1', type: 'function', function: { name: 'ping', arguments: '{}' } }]
     } : { content: JSON.stringify({ ok: true }) }
@@ -54,6 +68,47 @@ test('模型探测、密钥隔离、重启与服务地址绑定', async () => {
           await button('测试连接').click()
           await expect(page.getByRole('status')).toContainText('重新输入密钥')
           await button('取消').click()
+          await button('创建第一个分类').click()
+          await page.getByLabel('分类名称').fill('Redis')
+          await button('保存').click()
+          await button('新建卡片').click()
+          await page.getByLabel('正面').fill('RDB')
+          await page.getByLabel('背面').fill('原始答案')
+          await button('保存').click()
+          await page.getByText('RDB', { exact: true }).click()
+          await button('编辑卡片').click()
+          await page.getByLabel('背面').fill('数据快照')
+          await button('保存').click()
+          await button('今日复习 1').click()
+          await button('开始复习').click()
+          const input = page.getByLabel('你的回答')
+          await input.fill('慢响应')
+          await button('提交批改').click()
+          await button('取消批改').click()
+          await expect(input).toBeEnabled()
+          await expect(input).toHaveValue('慢响应')
+          await button('提交批改').click()
+          await button('返回列表').click()
+          await button('开始复习').click()
+          await expect(input).toHaveValue('')
+          await input.fill('失败示例')
+          await button('提交批改').click()
+          await expect(page.getByRole('alert')).toContainText('格式异常')
+          await expect(input).toHaveValue('失败示例')
+          await input.fill('快照')
+          await button('提交批改').click()
+          await expect(page.getByText('AI 建议 · 良好')).toBeVisible()
+          expect(requests.at(-1)).toEqual({ front: 'RDB', back: '数据快照', response: '快照' })
+          await page.getByRole('button', { name: /^困难/ }).click()
+          await expect(button('今日复习 0')).toBeVisible()
+          const db = new DatabaseSync(join(folder, 'remna.sqlite'))
+          try {
+            const row = db.prepare('SELECT grade, grading FROM review_logs').get()
+            expect(row?.grade).toBe(2)
+            expect(JSON.parse(String(row?.grading)).feedback.suggestedRating).toBe('good')
+          } finally {
+            db.close()
+          }
         }
       } finally {
         await app.close()

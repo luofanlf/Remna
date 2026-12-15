@@ -1,3 +1,4 @@
+import type { Grading } from '../shared/ai'
 import type Database from 'better-sqlite3'
 import type { Reference, Preview } from '../shared/library'
 import { candidates, model } from './scheduler'
@@ -51,7 +52,7 @@ export function reviews(sqlite: Database.Database) {
   }
 
   // The caller holds an immediate transaction across the version check and both writes.
-  function confirm(attempt: string, grade: number) {
+  function confirm(attempt: string, grade: number, grading?: Grading) {
     if (sqlite.prepare('SELECT 1 FROM review_logs WHERE attempt_id = ?').get(attempt)) return
     const review = pending.get(attempt)
     const next = review?.options.find(option => option.grade === grade)
@@ -67,9 +68,9 @@ export function reviews(sqlite: Database.Database) {
       state=excluded.state,due_at=excluded.due_at,revision=excluded.revision,model=excluded.model`)
       .run(card.id, next.state, next.dueAt, stateVersion + 1, model)
     sqlite.prepare(`INSERT INTO review_logs
-      (attempt_id,card_id,card_revision,front,back,reviewed_at,grade,before_state,after_state,model)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`)
-      .run(attempt, card.id, card.revision, row.front, row.back, at, grade, row.state, next.state, model)
+      (attempt_id,card_id,card_revision,front,back,reviewed_at,grade,before_state,after_state,model,grading)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(attempt, card.id, card.revision, row.front, row.back, at, grade, row.state, next.state, model, JSON.stringify(grading ?? null))
   }
   return { preview, confirm }
 }

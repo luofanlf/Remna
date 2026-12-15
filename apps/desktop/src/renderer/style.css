@@ -95,3 +95,6 @@ button.outline-btn { border: 1px solid var(--line); background: var(--paper); }
 .ratings button:hover { border-color: var(--ink); }
 .settings { justify-content: flex-start; margin-block: 10px; color: var(--muted); }
 input[type=checkbox] { width: 16px; height: 16px; }
+.feedback { border-top: 1px solid var(--line); padding-top: 16px; }
+.answer-box { margin-top: 16px; background: var(--paper); padding: 15px; border: 1px solid var(--line); border-radius: 14px; }
+.answer-box textarea { background: transparent; resize: vertical; border: none; margin-bottom: 10px; }
