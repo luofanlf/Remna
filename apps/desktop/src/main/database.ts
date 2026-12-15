@@ -35,7 +35,12 @@ const migrations = [
      created_at INTEGER NOT NULL
    );
    CREATE INDEX cards_by_deck ON cards(deck_id);`,
-  reviewSchema
+  reviewSchema,
+  `CREATE TABLE practice_logs (
+    attempt_id TEXT PRIMARY KEY, card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    practiced_at INTEGER NOT NULL, card_revision INTEGER NOT NULL
+  );
+  CREATE INDEX practice_dates ON practice_logs(card_id, practiced_at);`
 ]
 
 export function openLibrary(path: string) {
@@ -57,7 +62,11 @@ export function openLibrary(path: string) {
     return {
       decks: db.select().from(decks).orderBy(asc(decks.createdAt)).all(),
       cards: db.select({
-        id: cards.id, front: cards.front, deckId: cards.deckId, revision: cards.revision, dueAt: memory.dueAt
+        id: cards.id, front: cards.front, deckId: cards.deckId, revision: cards.revision, dueAt: memory.dueAt,
+        lastStudied: sql<number>`max(
+          coalesce((SELECT max(practiced_at) FROM practice_logs WHERE card_id = cards.id), 0),
+          coalesce((SELECT max(reviewed_at) FROM review_logs WHERE card_id = cards.id), 0)
+        )`
       }).from(cards).leftJoin(memory, eq(cards.id, memory.cardId)).orderBy(asc(cards.createdAt)).all()
     }
   }
@@ -74,6 +83,12 @@ export function openLibrary(path: string) {
 
   function apply(action: LibraryAction) {
     switch (action.op) {
+      case 'practice':
+        answer(action)
+        sqlite.prepare(`INSERT INTO practice_logs(attempt_id,card_id,practiced_at,card_revision)
+          VALUES (?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING`)
+          .run(action.attempt, action.id, Date.now(), action.revision)
+        break
       case 'rate':
         review.confirm(action.attempt, action.grade)
         break

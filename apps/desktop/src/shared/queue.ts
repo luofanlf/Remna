@@ -24,3 +24,8 @@ export function dueLabel(timestamp: number | null, now: number) {
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
   })
 }
+
+export function practiceCards(cards: CardSummary[]) {
+  // Least recently studied first also prioritizes cards untouched today.
+  return [...cards].sort((a, b) => (a.lastStudied ?? 0) - (b.lastStudied ?? 0)).slice(0, 5)
+}

@@ -10,6 +10,7 @@ export interface CardSummary {
   deckId: string
   front: string
   dueAt: number | null
+  lastStudied?: number | null
   revision: number
 }
 
@@ -26,6 +27,7 @@ export const reference = z.object({ id, revision: z.int().positive() })
 export type Reference = z.infer<typeof reference>
 export const actionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('list') }),
+  reference.extend({ op: z.literal('practice'), attempt: id }),
   z.object({ op: z.literal('rate'), attempt: id, grade: z.int().min(1).max(4) }),
   z.object({ op: z.literal('addCard'), ...fields }),
   reference.extend({ op: z.literal('editCard'), ...fields }),

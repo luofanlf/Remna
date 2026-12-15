@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { candidates, model } from './scheduler'
-import { dueCards, intervalLabel } from '../shared/queue'
+import { dueCards, intervalLabel, practiceCards } from '../shared/queue'
 
 const time = Date.parse('2026-12-15T23:59:30+08:00')
 
@@ -24,4 +24,13 @@ test('逾期卡排在新卡前，跨日后包含刚到期的卡', () => {
   }))
   expect(dueCards(cards, time).map(card => card.id)).toEqual(['3', '2', '0'])
   expect(dueCards(cards, time + 60000).map(card => card.id)).toEqual(['3', '2', '1', '0'])
+})
+
+test('加练优先挑选尚未练习的卡，每轮最多五张，不改变原队列', () => {
+  const cards = [time, time - 1000, null, null, null, null, null].map((lastStudied, i) => ({
+    id: String(i), deckId: 'local', revision: 1, dueAt: null, front: '', lastStudied
+  }))
+  expect(practiceCards(cards).map(card => card.id)).toEqual(['2', '3', '4', '5', '6'])
+  expect(practiceCards(cards.slice(0, 2)).map(card => card.id)).toEqual(['1', '0'])
+  expect(cards[0].id).toBe('0')
 })

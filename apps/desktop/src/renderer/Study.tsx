@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, RotateCcw } from 'lucide-
 import { intervalLabel } from '../shared/queue'
 import type { CardSummary, Preview } from '../shared/library'
 import type { EditCard } from './CardDialog'
-import { change, useView } from './store'
+import { change, navigate, useView } from './store'
 
 interface Props {
   cards: CardSummary[]
@@ -12,7 +12,9 @@ interface Props {
 }
 
 export function Study({ cards, selected, edit }: Props) {
-  const today = useView(state => state.today)
+  const practice = useView(state => state.practice)
+  const today = useView(state => state.today) && !practice
+  const [attempt] = useState(() => crypto.randomUUID())
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
   const [back, setBack] = useState('')
@@ -52,6 +54,18 @@ export function Study({ cards, selected, edit }: Props) {
     }
   }
 
+  async function finishPractice() {
+    if (busy) return
+    setBusy(true)
+    try {
+      await change({ op: 'practice', id: card.id, revision: card.revision, attempt })
+    } catch (err) {
+      setError(String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function move(delta: number) {
     const next = (index + delta + cards.length) % cards.length
     useView.setState({ selected: cards[next].id })
@@ -59,22 +73,26 @@ export function Study({ cards, selected, edit }: Props) {
 
   return <div className="study">
     <div className="row">
-      <button className="quiet" onClick={() => useView.setState({ selected: null })}><ArrowLeft />返回列表</button>
-      <button className="quiet" onClick={() => open(true)}><Pencil />编辑卡片</button>
+      <button className="quiet" onClick={() => navigate()}><ArrowLeft />{practice ? '结束加练' : '返回列表'}</button>
+      {practice ? <small>自由加练 · 保留原复习时间</small> :
+        <button className="quiet" onClick={() => open(true)}><Pencil />编辑卡片</button>}
     </div>
     <article className="flash">
       <div className="row">
         <small>{back ? '背面' : '正面'}</small>
         <div className="toolbar">
-          <button disabled={cards.length === 1} aria-label="上一张" onClick={() => move(-1)}><ChevronLeft /></button>
+          {!practice && <button disabled={cards.length === 1} aria-label="上一张" onClick={() => move(-1)}><ChevronLeft /></button>}
           <small>{index + 1} / {cards.length}</small>
-          <button disabled={cards.length === 1} aria-label="下一张" onClick={() => move(1)}><ChevronRight /></button>
+          {!practice && <button disabled={cards.length === 1} aria-label="下一张" onClick={() => move(1)}><ChevronRight /></button>}
         </div>
       </div>
       {back ? <>
         <h2>{card.front}</h2>
         <small>参考答案</small>
         <p>{back}</p>
+        {practice && <button className="primary" disabled={busy} onClick={finishPractice}>
+          {index + 1 === cards.length ? '完成加练' : '下一张'}
+        </button>}
         <button className="quiet" onClick={() => { setBack(''); setPreview(undefined) }}><RotateCcw />回到正面</button>
       </> : <>
         <div className="question"><h1>{card.front}</h1></div>
