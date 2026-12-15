@@ -18,14 +18,17 @@ export interface Library {
   cards: CardSummary[]
 }
 
-export function isDue(card: CardSummary, now: number) {
-  return card.dueAt === null || card.dueAt <= now
-}
 
 const name = z.string().trim().min(1).max(60)
 const id = z.uuid()
+const fields = { deckId: id, front: z.string().trim().min(1).max(4000), back: z.string().trim().min(1).max(20000) }
+export const reference = z.object({ id, revision: z.int().positive() })
+export type Reference = z.infer<typeof reference>
 export const actionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('list') }),
+  z.object({ op: z.literal('addCard'), ...fields }),
+  reference.extend({ op: z.literal('editCard'), ...fields }),
+  reference.extend({ op: z.literal('deleteCard') }),
   z.object({ op: z.literal('createDeck'), name }),
   z.object({ op: z.literal('renameDeck'), id, name }),
   z.object({ op: z.literal('deleteDeck'), id, moveTo: id.optional() })
@@ -33,6 +36,9 @@ export const actionSchema = z.discriminatedUnion('op', [
 export type LibraryAction = z.infer<typeof actionSchema>
 declare global {
   interface Window {
-    remna: { library: (request: LibraryAction) => Promise<Library> }
+    remna: {
+      library: (request: LibraryAction) => Promise<Library>
+      answer: (card: Reference) => Promise<string>
+    }
   }
 }

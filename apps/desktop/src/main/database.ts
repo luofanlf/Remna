@@ -1,8 +1,8 @@
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import { asc, eq } from 'drizzle-orm'
-import type { Library, LibraryAction } from '../shared/library'
+import { and, asc, eq, sql } from 'drizzle-orm'
+import type { Library, LibraryAction, Reference } from '../shared/library'
 
 const decks = sqliteTable('decks', {
   id: text('id').primaryKey(),
@@ -54,8 +54,32 @@ export function openLibrary(path: string) {
     }
   }
 
+  function match(card: Reference) {
+    return and(eq(cards.id, card.id), eq(cards.revision, card.revision))
+  }
+  const conflict = '卡片已更改或删除，请重新打开'
+  function answer(card: Reference) {
+    const record = db.select({ back: cards.back }).from(cards).where(match(card)).get()
+    if (!record) throw new Error(conflict)
+    return record.back
+  }
+
   function apply(action: LibraryAction) {
     switch (action.op) {
+      case 'addCard': {
+        const { deckId, front, back } = action
+        db.insert(cards).values({ id: crypto.randomUUID(), deckId, front, back, createdAt: Date.now() }).run()
+        break
+      }
+      case 'editCard': {
+        const { deckId, front, back, revision } = action
+        const result = db.update(cards).set({ deckId, front, back, revision: revision + 1 }).where(match(action)).run()
+        if (!result.changes) throw new Error(conflict)
+        break
+      }
+      case 'deleteCard':
+        if (!db.delete(cards).where(match(action)).run().changes) throw new Error(conflict)
+        break
       case 'createDeck':
         db.insert(decks).values({ id: crypto.randomUUID(), name: action.name, createdAt: Date.now() }).run()
         break
@@ -67,7 +91,7 @@ export function openLibrary(path: string) {
         const target = action.moveTo
         if (target === action.id) throw new Error('请选择其他分类')
         if (target) {
-          db.update(cards).set({ deckId: target }).where(eq(cards.deckId, action.id)).run()
+          db.update(cards).set({ deckId: target, revision: sql`revision + 1` }).where(eq(cards.deckId, action.id)).run()
         } else if (db.select({ id: cards.id }).from(cards).where(eq(cards.deckId, action.id)).get()) {
           throw new Error('请先选择卡片要移入的分类')
         }
@@ -79,6 +103,7 @@ export function openLibrary(path: string) {
   }
   return {
     read: snapshot,
+    answer,
     write: sqlite.transaction(apply).immediate,
     close: () => sqlite.close()
   }

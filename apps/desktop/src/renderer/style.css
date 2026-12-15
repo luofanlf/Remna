@@ -37,7 +37,7 @@ nav { overflow-y: auto; max-height: calc(100vh - 120px); }
 nav button { width: 100%; justify-content: flex-start; padding: 9px 11px; margin-bottom: 3px; }
 nav button[aria-pressed=true] { background: var(--selected); font-weight: 550; }
 .section-label, small { color: var(--muted); font-weight: 400; font-size: 12px; }
-.section-label { margin: 22px 11px 8px; }
+
 nav small { margin-left: auto; font-variant-numeric: tabular-nums; }
 main { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 header { padding: 12px 21px 12px 15px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
@@ -75,3 +75,17 @@ input, textarea, select { width: 100%; background: var(--canvas); padding: 9px 1
 footer { display: flex; justify-content: flex-end; gap: 9px; }
 .danger, [role=alert] { color: light-dark(#b63128, #ffa8a1); margin-right: auto; }
 dialog p { overflow-wrap: anywhere; }
+dialog.wide { width: min(560px, 92vw); max-height: 94vh; }
+textarea { resize: vertical; min-height: 64px; }
+.study { max-width: 660px; margin: 0 auto; }
+.flash { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 3px 12px #00000004; padding: 18px 26px; min-height: 308px; margin-top: 14px; }
+.question { display: grid; place-items: center; flex: 1; padding: 30px 0; }
+.question h1 { font-size: clamp(20px, 2.4vw, 26px); text-align: center; }
+.flash :is(h1, h2, p) { white-space: pre-wrap; overflow-wrap: anywhere; }
+.flash h2 { margin: 16px 0; }
+.flash p { line-height: 1.85; margin: 6px 0 16px; }
+.flash > button { align-self: center; }
+.quiet { color: var(--muted); }
+.toolbar { display: flex; align-items: center; gap: 5px; }
+.toolbar small { font-variant-numeric: tabular-nums; }
+button.outline-btn { border: 1px solid var(--line); background: var(--paper); }

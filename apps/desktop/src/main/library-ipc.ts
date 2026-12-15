@@ -1,12 +1,19 @@
-import { BrowserWindow, ipcMain } from 'electron'
-import { actionSchema } from '../shared/library'
+import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { actionSchema, reference } from '../shared/library'
 import type { openLibrary } from './database'
 
 export function registerLibrary(window: BrowserWindow, library: ReturnType<typeof openLibrary>) {
-  ipcMain.handle('library', (event, input: unknown) => {
+  function check(event: IpcMainInvokeEvent) {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
       throw new Error('窗口已失效')
     }
+  }
+  ipcMain.handle('answer', (event, input: unknown) => {
+    check(event)
+    return library.answer(reference.parse(input))
+  })
+  ipcMain.handle('library', (event, input: unknown) => {
+    check(event)
     const parsed = actionSchema.safeParse(input)
     if (!parsed.success) throw new Error('请检查输入内容和长度')
     try {
@@ -18,5 +25,8 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
       throw error
     }
   })
-  window.once('closed', () => ipcMain.removeHandler('library'))
+  window.once('closed', () => {
+    ipcMain.removeHandler('library')
+    ipcMain.removeHandler('answer')
+  })
 }

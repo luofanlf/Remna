@@ -16,4 +16,8 @@
 
 - 建库迁移、分类创建、重命名、重复名称提示、取消删除、空分类确认删除均通过。两次启动实际 Remna.app 后读取相同临时库，SQLite 原生模块可用。使用默认图标，本机测试包未做发行签名。
 - 审查了 IPC 来源和入参验证、分类删除事务及数据库路径。替换演示数据后空库从创建分类开始。非空分类迁移将在卡片录入后验收。
-- 打包冒烟测试可在仓库根目录执行 `pnpm --filter remna pack`，再令 REMNA_PACKAGED 指向生成的 Remna.app/Contents/MacOS/Remna 绝对路径运行 `pnpm exec playwright test`。
+- 打包冒烟测试可在仓库根目录执行 `pnpm --filter remna run pack`，再令 REMNA_PACKAGED 指向生成的 Remna.app/Contents/MacOS/Remna 绝对路径运行 `pnpm exec playwright test`。
+
+## 04、05 · 分类与双面卡片
+
+实际窗口完成了建卡、正面隐藏答案、翻面、修改背面、重开应用、取消删除、分类迁移与确认删除。类型检查、构建与端到端测试通过。审查后为更新和删除加入版本校验，分类迁移同步递增卡片版本。卡片列表只返回正面摘要，背面按需读取。
