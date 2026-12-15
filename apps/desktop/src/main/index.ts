@@ -1,9 +1,11 @@
-import { app, BrowserWindow } from 'electron'
+import { openLibrary } from './database'
+import { registerLibrary } from './library-ipc'
+import { app, BrowserWindow, dialog } from 'electron'
 import { join } from 'node:path'
 
 app.setName('Remna')
 
-async function createWindow() {
+async function createWindow(library: ReturnType<typeof openLibrary>) {
   const window = new BrowserWindow({
     title: 'Remna',
     width: 1080,
@@ -21,6 +23,7 @@ async function createWindow() {
     }
   })
 
+  registerLibrary(window, library)
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', event => event.preventDefault())
   window.once('ready-to-show', () => window.show())
@@ -30,10 +33,12 @@ async function createWindow() {
 }
 
 app.whenReady().then(async () => {
-  await createWindow()
-  app.on('activate', () => {
-    if (!BrowserWindow.getAllWindows().length) void createWindow()
-  })
+  const library = openLibrary(join(app.getPath('userData'), 'remna.sqlite'))
+  app.once('will-quit', () => library.close())
+  await createWindow(library)
+}).catch(error => {
+  dialog.showErrorBox('Remna 启动失败', String(error))
+  app.quit()
 })
 
 app.on('window-all-closed', () => app.quit())

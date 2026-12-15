@@ -1,2 +1,6 @@
-// 仅通过 contextBridge 暴露具体业务操作。
-export {}
+import { contextBridge, ipcRenderer } from 'electron'
+import type { LibraryAction } from '../shared/library'
+
+contextBridge.exposeInMainWorld('remna', {
+  library: (request: LibraryAction) => ipcRenderer.invoke('library', request)
+} satisfies Window['remna'])

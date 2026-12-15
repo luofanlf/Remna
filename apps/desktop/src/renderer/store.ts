@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Library } from '../shared/library'
+import type { Library, LibraryAction } from '../shared/library'
 
 interface View {
   library: Library
@@ -8,16 +8,22 @@ interface View {
   collapsed: boolean
 }
 
-// Temporary sample for the layout checkpoint.
 export const useView = create<View>(() => ({
-  library: {
-    decks: [{ id: 'r', name: 'Redis' }, { id: 'm', name: 'MySQL' }],
-    cards: [
-      { id: '1', deckId: 'r', front: 'Redis 的 RDB 和 AOF 有什么区别？', dueAt: null, revision: 1 },
-      { id: '2', deckId: 'r', front: 'Redis 如何清理过期的键？', dueAt: Date.now() + 86400000, revision: 1 }
-    ]
-  },
+  library: { decks: [], cards: [] },
   deckId: null,
   today: false,
   collapsed: false
 }))
+
+export async function change(action: LibraryAction) {
+  try {
+    const library = await window.remna.library(action)
+    useView.setState(previous => {
+      const active = library.decks.find(deck => deck.id === previous.deckId)
+      const created = action.op === 'createDeck' ? library.decks.find(deck => deck.name === action.name) : null
+      return { library, deckId: created?.id ?? active?.id ?? null }
+    })
+  } catch (error) {
+    throw String(error).split('Error: ').pop()
+  }
+}
