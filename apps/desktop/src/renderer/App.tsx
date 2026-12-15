@@ -1,0 +1,54 @@
+import { Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
+import { isDue } from '../shared/library'
+import { useView } from './store'
+
+export function App() {
+  const { library, today, deckId, collapsed } = useView()
+  const deck = library.decks.find(item => item.id === deckId)
+  const cards = library.cards.filter(card => !deckId || card.deckId === deckId)
+  const now = Date.now()
+  const due = cards.filter(card => isDue(card, now))
+  const rows = today ? due : cards
+  const counts = new Map<string, number>()
+  for (const card of library.cards) counts.set(card.deckId, (counts.get(card.deckId) ?? 0) + 1)
+
+  return <div className="shell">
+    {!collapsed && <aside>
+      <div className="brand"><GalleryVerticalEnd size={21} strokeWidth={2.1} />Remna</div>
+      <nav aria-label="分类">
+        <button aria-pressed={!deckId} onClick={() => useView.setState({ deckId: null })}>
+          <Layers />全部分类<small>{library.cards.length}</small>
+        </button>
+        <div className="section-label">分类</div>
+        {library.decks.map(item => <button key={item.id} aria-pressed={item.id === deckId}
+          onClick={() => useView.setState({ deckId: item.id })}>
+          <Folder /><span className="truncate">{item.name}</span><small>{counts.get(item.id) ?? 0}</small>
+        </button>)}
+      </nav>
+    </aside>}
+    <main className={collapsed ? 'collapsed' : ''}>
+      <header>
+        <button aria-label="切换侧栏" onClick={() => useView.setState({ collapsed: !collapsed })}><PanelLeft /></button>
+        <strong className="truncate">{deck?.name ?? '全部分类'}</strong>
+        <div className="switch">
+          <button aria-pressed={!today} onClick={() => useView.setState({ today: false })}>全部卡片 {cards.length}</button>
+          <button aria-pressed={today} onClick={() => useView.setState({ today: true })}>今日复习 {due.length}</button>
+        </div>
+      </header>
+      <section className="content">
+        <div className="row"><h1>{today ? '今日复习' : '全部卡片'}</h1></div>
+        {rows.length === 0 ? <div className="empty">
+          {today ? <CalendarCheck /> : <Layers />}
+          <h2>{today ? '当前没有到期的卡片' : '还没有卡片'}</h2>
+        </div> : <div className="library">
+          <div className="columns"><span>卡片正面</span><span>分类</span><span>下次复习</span></div>
+          {rows.map(card => <div className="columns item" key={card.id}>
+            <span className="truncate">{card.front}</span>
+            <span className="truncate">{library.decks.find(item => item.id === card.deckId)?.name}</span>
+            <span>{card.dueAt === null ? '新卡' : new Date(card.dueAt).toLocaleDateString()}</span>
+          </div>)}
+        </div>}
+      </section>
+    </main>
+  </div>
+}
