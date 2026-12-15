@@ -1,3 +1,4 @@
+import { dueCards, dueLabel } from '../shared/queue'
 import { useState, useEffect } from 'react'
 import { DeckDialog } from './DeckDialog'
 import { Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
@@ -14,8 +15,22 @@ export function App() {
   useEffect(() => { void change({ op: 'list' }).catch(setError) }, [])
   const deck = library.decks.find(item => item.id === deckId)
   const cards = library.cards.filter(card => !deckId || card.deckId === deckId)
+  const [clock, setClock] = useState(0)
   const now = Date.now()
-  const due = cards.filter(card => card.dueAt === null || card.dueAt <= now)
+  const due = dueCards(cards, now)
+  const next = cards.reduce((soonest, card) => card.dueAt && card.dueAt > now
+    ? Math.min(soonest, card.dueAt) : soonest, Infinity)
+  useEffect(() => {
+    const refresh = () => setClock(value => value + 1)
+    const timer = window.setTimeout(refresh, Math.min(60_000, Math.max(10, next - Date.now())))
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [next, clock])
   const rows = today ? due : cards
   const counts = new Map<string, number>()
   for (const card of library.cards) counts.set(card.deckId, (counts.get(card.deckId) ?? 0) + 1)
@@ -52,18 +67,20 @@ export function App() {
           <Study key={selected} cards={rows} selected={selected} edit={setEditor} /> :
           <>
         <div className="row"><h1>{today ? '今日复习' : '全部卡片'}</h1>
-          {!!library.decks.length && <button className="primary" onClick={() => setEditor({})}><Plus />新建卡片</button>}
+          {today && rows.length > 0 && <button className="primary" onClick={() => useView.setState({ selected: rows[0].id })}>开始复习</button>}
+          {!today && !!library.decks.length && <button className="primary" onClick={() => setEditor({})}><Plus />新建卡片</button>}
         </div>
         {rows.length === 0 ? <div className="empty">
           {today ? <CalendarCheck /> : <Layers />}
           <h2>{today ? '当前没有到期的卡片' : '还没有卡片'}</h2>
+          {today && Number.isFinite(next) && <small>下次复习 {dueLabel(next, now)}</small>}
           {!library.decks.length && <button className="primary" onClick={() => setEditing('new')}>创建第一个分类</button>}
         </div> : <div className="library">
           <div className="columns"><span>卡片正面</span><span>分类</span><span>下次复习</span></div>
           {rows.map(card => <button className="columns item" key={card.id} onClick={() => useView.setState({ selected: card.id })}>
             <span className="truncate">{card.front}</span>
             <span className="truncate">{library.decks.find(item => item.id === card.deckId)?.name}</span>
-            <span>{card.dueAt === null ? '新卡' : new Date(card.dueAt).toLocaleDateString()}</span>
+            <span>{dueLabel(card.dueAt, now)}</span>
           </button>)}
         </div>}
           </>}

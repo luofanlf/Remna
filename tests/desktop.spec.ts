@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { test, expect, _electron as electron } from '@playwright/test'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -79,6 +80,65 @@ test('窗口隔离、分类管理、卡片编辑、重启和跨分类迁移', as
       }
     }
   } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('正式复习按预览写入一次，冲突、写入失败与跨日到期', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'remna-review-'))
+  const app = await electron.launch({ executablePath, args: [...(packaged ? [] : [desktop]), '--user-data-dir=' + folder] })
+  try {
+    const page = await app.firstWindow()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await button('创建第一个分类').click()
+    await page.getByLabel('分类名称').fill('Redis')
+    await button('保存').click()
+    for (const front of ['快照', '日志']) {
+      await button('新建卡片').click()
+      await page.getByLabel('正面').fill(front)
+      await page.getByLabel('背面').fill('参考内容')
+      await button('保存').click()
+    }
+    await button('今日复习 2').click()
+    await button('开始复习').click()
+    await button('查看背面').click()
+    await expect(page.locator('.ratings button')).toHaveCount(4)
+    await page.screenshot({ path: 'test-results/review.png' })
+    await page.getByRole('button', { name: /^良好/ }).click()
+    await expect(button('今日复习 1')).toBeVisible()
+    const db = new DatabaseSync(join(folder, 'remna.sqlite'))
+    try {
+      const count = () => db.prepare('SELECT COUNT(*) AS n FROM review_logs').get()?.n
+      expect(count()).toBe(1)
+      const [a,b] = await page.evaluate(async () => {
+        const { cards } = await window.remna.library({ op: 'list' })
+        const card = cards.find(item => !item.dueAt)!
+        return Promise.all([window.remna.preview(card), window.remna.preview(card)])
+      })
+      const commit = (attempt: string) => page.evaluate(
+        token => window.remna.library({ op: 'rate', attempt: token, grade: 3 }), attempt
+      )
+      db.exec("CREATE TRIGGER fail_write BEFORE INSERT ON review_logs BEGIN SELECT RAISE(ABORT,'rollback'); END")
+      await expect(commit(a.attempt)).rejects.toThrow()
+      expect(db.prepare('SELECT COUNT(*) AS n FROM memory_states').get()?.n).toBe(1)
+      db.exec('DROP TRIGGER fail_write')
+      await Promise.all([commit(a.attempt), commit(a.attempt)])
+      await expect(commit(b.attempt)).rejects.toThrow()
+      expect(count()).toBe(2)
+      const after = db.prepare('SELECT after_state FROM review_logs WHERE attempt_id=?').get(a.attempt)
+      expect(Date.parse(JSON.parse(String(after?.after_state)).due)).toBe(a.choices[2].dueAt)
+      await page.reload()
+      await button('今日复习 0').click()
+      await expect(page.getByText('当前没有到期的卡片')).toBeVisible()
+      await page.clock.install()
+      await page.clock.fastForward(86400000)
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await expect(button('今日复习 2')).toBeVisible()
+    } finally {
+      db.close()
+    }
+  } finally {
+    await app.close()
     await rm(folder, { recursive: true, force: true })
   }
 })

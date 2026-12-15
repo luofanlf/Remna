@@ -8,6 +8,10 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
       throw new Error('窗口已失效')
     }
   }
+  ipcMain.handle('preview', (event, input: unknown) => {
+    check(event)
+    return library.preview(reference.parse(input))
+  })
   ipcMain.handle('answer', (event, input: unknown) => {
     check(event)
     return library.answer(reference.parse(input))
@@ -28,5 +32,6 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
   window.once('closed', () => {
     ipcMain.removeHandler('library')
     ipcMain.removeHandler('answer')
+    ipcMain.removeHandler('preview')
   })
 }

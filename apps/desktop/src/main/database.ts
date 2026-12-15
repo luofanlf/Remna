@@ -1,3 +1,4 @@
+import { reviews, reviewSchema } from './reviews'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
@@ -19,6 +20,11 @@ const cards = sqliteTable('cards', {
   createdAt: integer('created_at').notNull()
 })
 
+const memory = sqliteTable('memory_states', {
+  cardId: text('card_id').primaryKey(),
+  dueAt: integer('due_at').notNull()
+})
+
 const migrations = [
   `CREATE TABLE decks (
      id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at INTEGER NOT NULL
@@ -28,7 +34,8 @@ const migrations = [
      front TEXT NOT NULL, back TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
      created_at INTEGER NOT NULL
    );
-   CREATE INDEX cards_by_deck ON cards(deck_id);`
+   CREATE INDEX cards_by_deck ON cards(deck_id);`,
+  reviewSchema
 ]
 
 export function openLibrary(path: string) {
@@ -45,12 +52,13 @@ export function openLibrary(path: string) {
   }).immediate()
 
   const db = drizzle(sqlite)
+  const review = reviews(sqlite)
   function snapshot(): Library {
     return {
       decks: db.select().from(decks).orderBy(asc(decks.createdAt)).all(),
       cards: db.select({
-        id: cards.id, front: cards.front, deckId: cards.deckId, revision: cards.revision
-      }).from(cards).orderBy(asc(cards.createdAt)).all().map(card => ({ ...card, dueAt: null }))
+        id: cards.id, front: cards.front, deckId: cards.deckId, revision: cards.revision, dueAt: memory.dueAt
+      }).from(cards).leftJoin(memory, eq(cards.id, memory.cardId)).orderBy(asc(cards.createdAt)).all()
     }
   }
 
@@ -66,6 +74,9 @@ export function openLibrary(path: string) {
 
   function apply(action: LibraryAction) {
     switch (action.op) {
+      case 'rate':
+        review.confirm(action.attempt, action.grade)
+        break
       case 'addCard': {
         const { deckId, front, back } = action
         db.insert(cards).values({ id: crypto.randomUUID(), deckId, front, back, createdAt: Date.now() }).run()
@@ -104,6 +115,7 @@ export function openLibrary(path: string) {
   return {
     read: snapshot,
     answer,
+    preview: review.preview,
     write: sqlite.transaction(apply).immediate,
     close: () => sqlite.close()
   }

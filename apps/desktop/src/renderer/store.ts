@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { dueCards } from '../shared/queue'
 import type { Library, LibraryAction } from '../shared/library'
 
 interface View {
@@ -23,7 +24,12 @@ export async function change(action: LibraryAction) {
     useView.setState(previous => {
       const active = library.decks.find(deck => deck.id === previous.deckId)
       const created = action.op === 'createDeck' ? library.decks.find(deck => deck.name === action.name) : null
-      return { library, selected: null, deckId: created?.id ?? active?.id ?? null }
+      const deckId = created?.id ?? active?.id ?? null
+      const scoped = library.cards.filter(card => !deckId || card.deckId === deckId)
+      const selected = action.op === 'rate' && previous.today
+        ? dueCards(scoped, Date.now())[0]?.id ?? null
+        : null
+      return { library, selected, deckId }
     })
   } catch (error) {
     throw String(error).split('Error: ').pop()

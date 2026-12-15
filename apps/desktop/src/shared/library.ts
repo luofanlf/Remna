@@ -26,6 +26,7 @@ export const reference = z.object({ id, revision: z.int().positive() })
 export type Reference = z.infer<typeof reference>
 export const actionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('list') }),
+  z.object({ op: z.literal('rate'), attempt: id, grade: z.int().min(1).max(4) }),
   z.object({ op: z.literal('addCard'), ...fields }),
   reference.extend({ op: z.literal('editCard'), ...fields }),
   reference.extend({ op: z.literal('deleteCard') }),
@@ -34,10 +35,18 @@ export const actionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('deleteDeck'), id, moveTo: id.optional() })
 ])
 export type LibraryAction = z.infer<typeof actionSchema>
+export interface Preview {
+  attempt: string
+  at: number
+  back: string
+  choices: { grade: number; dueAt: number }[]
+}
+
 declare global {
   interface Window {
     remna: {
       library: (request: LibraryAction) => Promise<Library>
+      preview: (card: Reference) => Promise<Preview>
       answer: (card: Reference) => Promise<string>
     }
   }
