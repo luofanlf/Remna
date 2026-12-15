@@ -1,3 +1,4 @@
+import { backupDialog } from './backup-dialog'
 import { generate } from './agent'
 
 import { chat, transcribe } from './provider'
@@ -110,6 +111,11 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
       if (job?.controller === controller) job = undefined
     }
   })
+  ipcMain.handle('backup', (event, restore) => {
+    check(event)
+    if (job || grading) throw new Error('请先结束当前模型任务')
+    return backupDialog(window, library, z.boolean().parse(restore))
+  })
   ipcMain.handle('preview', (event, input: unknown) => {
     check(event)
     return library.preview(reference.parse(input))
@@ -145,6 +151,7 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     ipcMain.removeHandler('batch')
     ipcMain.removeHandler('generate')
     ipcMain.removeHandler('stopGeneration')
+    ipcMain.removeHandler('backup')
     ipcMain.removeHandler('library')
     ipcMain.removeHandler('answer')
     ipcMain.removeHandler('preview')

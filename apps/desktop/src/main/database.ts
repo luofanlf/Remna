@@ -1,3 +1,4 @@
+import { exportLibrary, restoreLibrary } from './backup'
 import { drafts, draftSchema } from './drafts'
 import { documentSchema, documents } from './documents'
 import { reviews, reviewSchema } from './reviews'
@@ -27,7 +28,7 @@ const memory = sqliteTable('memory_states', {
   dueAt: integer('due_at').notNull()
 })
 
-const migrations = [
+export const migrations = [
   `CREATE TABLE decks (
      id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at INTEGER NOT NULL
    );
@@ -139,6 +140,12 @@ export function openLibrary(path: string) {
   }
   return {
     read: snapshot,
+    exportTo: (path: string) => exportLibrary(sqlite, path),
+    restoreFrom: (path: string, recovery: string) => {
+      const count = restoreLibrary(sqlite, path, recovery)
+      review.clear()
+      return count
+    },
     documents: documents(sqlite),
     drafts: draftStore,
     content,

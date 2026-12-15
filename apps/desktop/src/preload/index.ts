@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { LibraryAction, Reference } from '../shared/library'
 
 contextBridge.exposeInMainWorld('remna', {
+  backup: restore => ipcRenderer.invoke('backup', restore),
   batch: id => ipcRenderer.invoke('batch', id),
   generate: input => ipcRenderer.invoke('generate', input),
   stopGeneration: token => ipcRenderer.invoke('stopGeneration', token),

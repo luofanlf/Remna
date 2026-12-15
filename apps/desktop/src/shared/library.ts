@@ -56,6 +56,7 @@ export interface Preview {
 declare global {
   interface Window {
     remna: {
+      backup: (restore: boolean) => Promise<string>
       batch: (documentId: string) => Promise<Batch>
       generate: (request: Generation) => Promise<Batch>
       stopGeneration: (token: string) => Promise<void>

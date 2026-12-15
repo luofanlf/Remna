@@ -1,15 +1,17 @@
+import { BackupDialog } from './BackupDialog'
 import { ImportDialog } from './ImportDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { dueCards, dueLabel } from '../shared/queue'
 import { useState, useEffect } from 'react'
 import { DeckDialog } from './DeckDialog'
-import { FileUp, Settings, Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
+import { Archive, FileUp, Settings, Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
 import { CardDialog, type EditCard } from './CardDialog'
 import { Study } from './Study'
 import { change, navigate, startPractice, useView } from './store'
 
 export function App() {
   const { library, today, deckId, collapsed, practice, selected } = useView()
+  const [backup, setBackup] = useState(false)
   const [importing, setImporting] = useState(false)
   const settings = useView(state => state.settingsOpen)
   const [editor, setEditor] = useState<EditCard | null>(null)
@@ -56,9 +58,11 @@ export function App() {
         </button>)}
       </nav>
       <button className="settings" onClick={() => setImporting(true)}><FileUp />导入资料</button>
+      <button className="settings" onClick={() => setBackup(true)}><Archive />备份与恢复</button>
       <button className="settings" onClick={() => useView.setState({ settingsOpen: true })}><Settings />模型设置</button>
     </aside>}
     {importing && <ImportDialog close={() => setImporting(false)} />}
+    {backup && <BackupDialog close={() => setBackup(false)} />}
     {settings && <SettingsDialog close={() => useView.setState({ settingsOpen: false })} />}
     <main className={collapsed ? 'collapsed' : ''}>
       <header>

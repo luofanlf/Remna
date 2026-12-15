@@ -1,0 +1,36 @@
+import { useEffect, useRef, useState } from 'react'
+import { change, navigate } from './store'
+
+export function BackupDialog({ close }: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  async function run(restore: boolean) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const result = await window.remna.backup(restore)
+      if (restore && result) {
+        navigate({ today: false, deckId: null })
+        await change({ op: 'list' })
+      }
+      setMessage(result)
+    } catch (err) {
+      setMessage(String(err).split('Error: ').pop() || '备份操作失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <dialog ref={dialog} onCancel={close} aria-label="备份与恢复">
+    <div className="import-pane">
+      <div className="row"><h2>备份与恢复</h2><button onClick={close}>关闭</button></div>
+      <p>备份包含卡片、学习历史、提取的资料原文和草稿。密钥和录音不随备份导出。</p>
+      <button className="primary" disabled={busy} onClick={() => run(false)}>导出备份</button>
+      <button className="outline-btn" disabled={busy} onClick={() => run(true)}>恢复备份</button>
+      {message && <p role="status">{message}</p>}
+    </div>
+  </dialog>
+}

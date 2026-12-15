@@ -72,5 +72,5 @@ export function reviews(sqlite: Database.Database) {
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
       .run(attempt, card.id, card.revision, row.front, row.back, at, grade, row.state, next.state, model, JSON.stringify(grading ?? null))
   }
-  return { preview, confirm }
+  return { preview, confirm, clear: () => pending.clear() }
 }
