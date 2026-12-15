@@ -57,6 +57,7 @@ test('窗口隔离、分类管理、卡片编辑、重启和跨分类迁移', as
           await file.setInputFiles({ name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.from('   ') })
           await expect(page.getByRole('status')).toContainText('未提取到文字')
           await file.setInputFiles({ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('Redis notes') })
+          await page.locator('summary').click()
           await expect(page.getByText('Redis notes')).toBeVisible()
           const pdf = await app.evaluate(async ({ BrowserWindow }) =>
             (await BrowserWindow.getAllWindows()[0].webContents.printToPDF({})).toString('base64'))
@@ -66,6 +67,7 @@ test('窗口隔离、分类管理、卡片编辑、重启和跨分类迁移', as
           await expect(page.getByRole('status')).toContainText('相同内容')
           await button('返回资料列表').click()
           await file.setInputFiles({ name: 'lecture.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf, 'base64') })
+          await page.locator('summary').click()
           await expect(page.getByText('第 1 页')).toBeVisible()
           await expect(page.locator('.source')).toContainText('Redis')
           await button('关闭').click()

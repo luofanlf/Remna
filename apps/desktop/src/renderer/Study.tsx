@@ -1,3 +1,4 @@
+import type { Citation } from '../shared/document'
 import { VoiceInput } from './VoiceInput'
 import type { Grading } from '../shared/ai'
 import { useEffect, useState } from 'react'
@@ -19,6 +20,7 @@ export function Study({ cards, selected, edit }: Props) {
   const [attempt] = useState(() => crypto.randomUUID())
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
+  const [citation, setCitation] = useState<Citation | null>(null)
   const [back, setBack] = useState('')
   const [ai, setAi] = useState(true)
   const [speech, setSpeech] = useState(false)
@@ -41,6 +43,7 @@ export function Study({ cards, selected, edit }: Props) {
   async function open(editing: boolean) {
     setError('')
     try {
+      if (!editing) setCitation(await window.remna.citation(card.id))
       if (today && !editing) {
         const result = await window.remna.preview({ id: card.id, revision: card.revision })
         setPreview(result)
@@ -126,6 +129,8 @@ export function Study({ cards, selected, edit }: Props) {
         <h2>{card.front}</h2>
         <small>参考答案</small>
         <p>{back}</p>
+        {citation && <details><summary className="quiet">原文出处 · {citation.title} · {citation.location}</summary>
+          <p>{citation.quote}</p></details>}
         {result && <div className="feedback">
           <small>你的回答</small><p>{result.response}</p>
           <small>AI 批改</small><p>{result.feedback.feedback}</p>

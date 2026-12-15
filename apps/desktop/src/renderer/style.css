@@ -106,3 +106,7 @@ input[type=checkbox] { width: 16px; height: 16px; }
 .source p { white-space: pre-wrap; margin: 6px 0 12px; }
 summary { cursor: pointer; margin-bottom: 8px; }
 .settings + .settings { margin-top: 0; }
+.drafts section { display: grid; gap: 9px; padding: 16px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.drafts label.row { justify-content: flex-start; }
+.flash summary { overflow-wrap: anywhere; }
+.import-pane > footer, .import-pane > .primary { position: sticky; bottom: 0; }

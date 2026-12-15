@@ -1,3 +1,4 @@
+import { drafts, draftSchema } from './drafts'
 import { documentSchema, documents } from './documents'
 import { reviews, reviewSchema } from './reviews'
 import Database from 'better-sqlite3'
@@ -44,7 +45,8 @@ const migrations = [
   CREATE INDEX practice_dates ON practice_logs(card_id, practiced_at);`,
   `ALTER TABLE review_logs ADD COLUMN grading TEXT;
    ALTER TABLE practice_logs ADD COLUMN grading TEXT;`,
-  documentSchema
+  documentSchema,
+  draftSchema
 ]
 
 export function openLibrary(path: string) {
@@ -62,6 +64,7 @@ export function openLibrary(path: string) {
 
   const db = drizzle(sqlite)
   const review = reviews(sqlite)
+  const draftStore = drafts(sqlite)
   function snapshot(): Library {
     return {
       decks: db.select().from(decks).orderBy(asc(decks.createdAt)).all(),
@@ -87,6 +90,9 @@ export function openLibrary(path: string) {
 
   function apply(action: LibraryAction) {
     switch (action.op) {
+      case 'accept':
+        draftStore.accept(action.documentId, action.cards)
+        break
       case 'practice':
         content(action)
         sqlite.prepare(`INSERT INTO practice_logs(attempt_id,card_id,practiced_at,card_revision,grading)
@@ -134,6 +140,7 @@ export function openLibrary(path: string) {
   return {
     read: snapshot,
     documents: documents(sqlite),
+    drafts: draftStore,
     content,
     preview: review.preview,
     write: sqlite.transaction(apply).immediate,

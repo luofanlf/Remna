@@ -37,3 +37,31 @@ export function splitText(value: string, page?: number): Section[] {
   flush()
   return sections
 }
+
+export interface Selection {
+  id: string
+  category: string
+  front: string
+  back: string
+}
+export interface Draft extends Selection {
+  quote: string
+  section: number
+  duplicate: number
+}
+export interface Batch {
+  completed: number
+  cards: Draft[]
+}
+export interface Generation {
+  token: string
+  documentId: string
+  preferred: string
+  section: number
+  instruction: string
+}
+export interface Citation {
+  title: string
+  quote: string
+  location: string
+}

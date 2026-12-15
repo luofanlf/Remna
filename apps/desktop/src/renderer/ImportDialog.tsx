@@ -1,3 +1,4 @@
+import { DraftList } from './DraftList'
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Upload } from 'lucide-react'
 import { splitText, type Section, type Source } from '../shared/document'
@@ -45,7 +46,7 @@ export function ImportDialog({ close }: { close: () => void }) {
       </div>
       {message && <p role="status">{message}</p>}
       {source ? <>
-        <details open>
+        <details>
           <summary>原文预览 · {source.sections.length} 段</summary>
           <div className="source">
             {source.sections.map((part,i) => <section key={i}>
@@ -53,6 +54,7 @@ export function ImportDialog({ close }: { close: () => void }) {
             </section>)}
           </div>
         </details>
+        <DraftList source={source} close={close} />
         <button onClick={() => { setSource(undefined); setMessage('') }}>返回资料列表</button>
       </> : <>
         <input hidden ref={file} type="file" aria-label="选择资料文件" accept=".md,.markdown,.txt,.pdf"

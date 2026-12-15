@@ -15,6 +15,7 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
   const key = crypto.randomUUID()
   const requests: { front: string; back: string; response: string }[] = []
   let uploads = 0
+  let failSection = true
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer ' + key) {
       res.writeHead(401).end()
@@ -30,6 +31,27 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
       return
     }
     const payload = JSON.parse(body)
+    if (payload.tools && payload.messages[0].role === 'system') {
+      if (payload.messages.length === 2) {
+        const message = { role: 'assistant', tool_calls: [
+          { id: '1', type: 'function', function: { name: 'search_cards', arguments: '{"keyword":"Redis"}' } }
+        ] }
+        res.end(JSON.stringify({ choices: [{ message }] }))
+        return
+      }
+      const second = JSON.parse(payload.messages[1].content).section.text.includes('AOF')
+      if (second && failSection) {
+        failSection = false
+        res.writeHead(503).end()
+        return
+      }
+      const cards = [{
+        category: 'Redis', front: second ? 'AOF 记录什么' : '快照类型',
+        quote: second ? '写命令' : '快照', back: second ? '写命令' : '快照'
+      }]
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ cards }) } }] }))
+      return
+    }
     if (payload.messages[0].role === 'system') {
       const input = JSON.parse(payload.messages[1].content)
       requests.push(input)
@@ -161,6 +183,29 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
           } finally {
             db.close()
           }
+          await button('导入资料').click()
+          const notes = 'RDB 保存快照。' + '示例'.repeat(1894) + '\n\nAOF 记录写命令。'
+          await page.getByLabel('粘贴文本').fill(notes)
+          await button('保存并预览').click()
+          await button('生成卡片').click()
+          await expect(page.getByRole('alert')).toContainText('503')
+          await button('继续生成').click()
+          await expect(button('确认入库 2 张')).toBeEnabled()
+          await page.getByRole('checkbox').last().uncheck()
+          await page.getByRole('textbox', { name: '背面' }).first().fill('编辑后的答案')
+          const doc = await page.evaluate(async () => (await window.remna.documents())[0])
+          const batch = await page.evaluate(id => window.remna.batch(id), doc.id)
+          await button('确认入库 1 张').click()
+          await expect(button('全部卡片 2')).toBeVisible()
+          await page.evaluate(({ id, card }) => window.remna.library({
+            op: 'accept', documentId: id, cards: [card]
+          }), { id: doc.id, card: batch.cards[0] })
+          expect(await page.evaluate(async () => (await window.remna.library({ op: 'list' })).cards.length)).toBe(2)
+          await page.getByText('快照类型', { exact: true }).click()
+          await button('查看背面').click()
+          await expect(page.getByText('编辑后的答案')).toBeVisible()
+          await page.locator('summary').click()
+          await expect(page.locator('.flash details p')).toHaveText('快照')
         }
       } finally {
         await app.close()

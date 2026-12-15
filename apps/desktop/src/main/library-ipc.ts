@@ -1,5 +1,6 @@
+import { generate } from './agent'
 
-import { transcribe } from './provider'
+import { chat, transcribe } from './provider'
 import { z } from 'zod'
 import { grade } from './grading'
 import { probe, save, service, settings } from './provider'
@@ -66,6 +67,49 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     check(event)
     return library.documents.list()
   })
+  let job: { token: string; controller: AbortController } | undefined
+  window.once('closed', () => job?.controller.abort())
+  ipcMain.handle('batch', (event, id) => {
+    check(event)
+    return library.drafts.batch(z.string().length(64).parse(id))
+  })
+  ipcMain.handle('citation', (event, id) => {
+    check(event)
+    return library.drafts.citation(z.uuid().parse(id))
+  })
+  ipcMain.handle('stopGeneration', (event, token) => {
+    check(event)
+    if (job && token === job.token) job.controller.abort()
+  })
+  ipcMain.handle('generate', async (event, raw) => {
+    check(event)
+    const { token, documentId, section, preferred, instruction } = z.object({
+      token: z.uuid(), documentId: z.string().length(64), section: z.int().nonnegative(),
+      preferred: z.string().max(36), instruction: z.string().max(500)
+    }).parse(raw)
+    const batch = library.drafts.batch(documentId)
+    if (section !== batch.completed) return batch
+    const part = library.documents.get(documentId).sections[section]
+    if (!part) throw new Error('找不到这一段资料')
+    const snapshot = library.read()
+    const deck = snapshot.decks.find(item => item.id === preferred)
+    if (preferred && !deck) throw new Error('目标分类不存在')
+    const controller = new AbortController()
+    job?.controller.abort()
+    job = { token, controller }
+    try {
+      const cards = await generate({
+        library: snapshot, section: part, preferred: deck?.name ?? '', instruction
+      }, chat, controller.signal)
+      controller.signal.throwIfAborted()
+      library.drafts.save(documentId, section, cards.map(card => ({
+        ...card, category: deck?.name ?? card.category
+      })))
+      return library.drafts.batch(documentId)
+    } finally {
+      if (job?.controller === controller) job = undefined
+    }
+  })
   ipcMain.handle('preview', (event, input: unknown) => {
     check(event)
     return library.preview(reference.parse(input))
@@ -97,6 +141,10 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     ipcMain.removeHandler('addDocument')
     ipcMain.removeHandler('document')
     ipcMain.removeHandler('documents')
+    ipcMain.removeHandler('citation')
+    ipcMain.removeHandler('batch')
+    ipcMain.removeHandler('generate')
+    ipcMain.removeHandler('stopGeneration')
     ipcMain.removeHandler('library')
     ipcMain.removeHandler('answer')
     ipcMain.removeHandler('preview')
