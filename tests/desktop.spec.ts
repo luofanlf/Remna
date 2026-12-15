@@ -196,3 +196,68 @@ test('正式复习按预览写入一次，冲突、写入失败与跨日到期',
     await rm(folder, { recursive: true, force: true })
   }
 })
+
+test('从 v1 卡库升级，离线自评后重启保留下一次到期时间', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'remna-upgrade-'))
+  const file = join(folder, 'remna.sqlite')
+  try {
+    // Freeze the original on-disk shape independently of the running app's migrations.
+    const old = new DatabaseSync(file)
+    try {
+      old.exec(`
+        CREATE TABLE decks (
+          id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at INTEGER NOT NULL
+        );
+        CREATE TABLE cards (
+          id TEXT PRIMARY KEY, deck_id TEXT NOT NULL REFERENCES decks(id), front TEXT NOT NULL,
+          back TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+        );
+        CREATE INDEX cards_by_deck ON cards(deck_id);
+        INSERT INTO decks VALUES ('00000000-0000-4000-8000-000000000001','旧分类',1);
+        INSERT INTO cards VALUES ('00000000-0000-4000-8000-000000000002',
+          '00000000-0000-4000-8000-000000000001','迁移前问题','迁移前答案',2,1);
+        PRAGMA user_version=1;
+      `)
+    } finally {
+      old.close()
+    }
+    let due: number | null = null
+    for (const first of [true, false]) {
+      const args = [...(packaged ? [] : [desktop]), '--user-data-dir=' + folder]
+      const app = await electron.launch({ executablePath, args })
+      try {
+        const page = await app.firstWindow()
+        const button = (name: string) => page.getByRole('button', { name, exact: true })
+        await button('旧分类 1').click()
+        if (first) {
+          await button('今日复习 1').click()
+          await button('开始复习').click()
+          await expect(page.getByText('迁移前问题')).toBeVisible()
+          await button('查看背面').click()
+          await expect(page.getByText('迁移前答案')).toBeVisible()
+          await page.getByRole('button', { name: /^简单/ }).click()
+        }
+        await expect(button('今日复习 0')).toBeVisible()
+        const card = await page.evaluate(async () => (await window.remna.library({ op: 'list' })).cards[0])
+        expect(card.revision).toBe(2)
+        if (first) {
+          expect(card.dueAt).toBeGreaterThan(Date.now())
+          due = card.dueAt
+        } else expect(card.dueAt).toBe(due)
+      } finally {
+        await app.close()
+      }
+    }
+    const upgraded = new DatabaseSync(file, { readOnly: true })
+    try {
+      expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBeGreaterThanOrEqual(6)
+      expect(upgraded.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+      expect(upgraded.prepare('SELECT grade, card_revision FROM review_logs').all())
+        .toEqual([{ grade: 4, card_revision: 2 }])
+    } finally {
+      upgraded.close()
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})

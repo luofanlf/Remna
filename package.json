@@ -4,6 +4,7 @@
   "packageManager": "pnpm@10.11.1",
   "scripts": {
     "dev": "pnpm --filter remna dev",
+    "dmg": "pnpm --filter remna run dmg",
     "build": "pnpm --filter remna build",
     "typecheck": "tsc --noEmit",
     "test": "pnpm --filter remna test",

@@ -9,7 +9,8 @@
     "build": "electron-vite build",
     "postinstall": "electron-builder install-app-deps",
     "pack": "electron-vite build && electron-builder --mac --dir",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dmg": "electron-vite build && electron-builder --mac --dir --arm64 && sh scripts/dmg.sh"
   },
   "dependencies": {
     "better-sqlite3": "^12.6.2",
@@ -46,10 +47,11 @@
       "output": "release"
     },
     "mac": {
-      "identity": null,
+      "identity": "-",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Remna 仅在你开始语音回答时使用麦克风，并在结束后向配置的服务发送录音转写。"
-      }
+      },
+      "hardenedRuntime": false
     },
     "electronDist": "node_modules/electron/dist"
   }
