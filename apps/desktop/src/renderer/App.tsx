@@ -59,11 +59,11 @@ export function App() {
       </nav>
       <button className="settings" onClick={() => setImporting(true)}><FileUp />导入资料</button>
       <button className="settings" onClick={() => setBackup(true)}><Archive />备份与恢复</button>
-      <button className="settings" onClick={() => useView.setState({ settingsOpen: true })}><Settings />模型设置</button>
+      <button className="settings" onClick={() => useView.setState({ settingsOpen: 'text' })}><Settings />模型设置</button>
     </aside>}
     {importing && <ImportDialog close={() => setImporting(false)} />}
     {backup && <BackupDialog close={() => setBackup(false)} />}
-    {settings && <SettingsDialog close={() => useView.setState({ settingsOpen: false })} />}
+    {settings && <SettingsDialog initial={settings} close={() => useView.setState({ settingsOpen: null })} />}
     <main className={collapsed ? 'collapsed' : ''}>
       <header>
         <button aria-label="切换侧栏" onClick={() => useView.setState({ collapsed: !collapsed })}><PanelLeft /></button>

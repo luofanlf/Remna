@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Kind, Settings } from '../shared/ai'
 
-export function SettingsDialog({ close }: { close: () => void }) {
+export function SettingsDialog({ initial, close }: { initial: Kind; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [kind, setKind] = useState<Kind>('text')
+  const [kind, setKind] = useState<Kind>(initial)
   const [config, setConfig] = useState<Settings>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)

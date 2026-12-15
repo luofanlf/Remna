@@ -5,7 +5,8 @@ import { change, navigate, useView } from './store'
 interface Row extends Draft { selected: boolean }
 
 export function DraftList({ source, close }: { source: Source; close: () => void }) {
-  const { library, deckId } = useView()
+  const { library, deckId, settingsOpen } = useView()
+  const [service, setService] = useState('')
   const [rows, setRows] = useState<Row[]>([])
   const [completed, setCompleted] = useState(0)
   const [preferred, setPreferred] = useState(deckId ?? '')
@@ -29,6 +30,15 @@ export function DraftList({ source, close }: { source: Source; close: () => void
       run.current = null
     }
   }, [source.id])
+
+  useEffect(() => {
+    if (settingsOpen) return
+    let active = true
+    void window.remna.settings('text').then(({ base, model }) => {
+      if (active) setService(base ? model + '（' + new URL(base).host + '）' : '')
+    }).catch(() => { if (active) setService('') })
+    return () => { active = false }
+  }, [settingsOpen])
 
   async function generate() {
     const token = crypto.randomUUID()
@@ -87,8 +97,11 @@ export function DraftList({ source, close }: { source: Source; close: () => void
       </select></label>
       <label>出题要求<input maxLength={500} placeholder="例如，重点考察底层原理" disabled={running}
         value={instruction} onChange={e => setInstruction(e.target.value)} /></label>
-      <small>向文本模型发送当前资料片段、分类和查询匹配的题目摘要。共 {total} 段，已完成 {completed} 段。</small>
-      {running ? <button onClick={() => {
+      <small>共 {total} 段，已完成 {completed} 段。{service
+        ? <>生成时向 {service} 发送当前片段、出题要求、分类和匹配的题目摘要。</>
+        : '资料已保存在本机。配置文本模型后即可生成卡片。'}</small>
+      {!service ? <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
+        : running ? <button onClick={() => {
         if (run.current) void window.remna.stopGeneration(run.current)
         run.current = null
         setRunning(false)

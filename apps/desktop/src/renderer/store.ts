@@ -1,3 +1,4 @@
+import type { Kind } from '../shared/ai'
 import { create } from 'zustand'
 import { dueCards, practiceCards } from '../shared/queue'
 import type { Library, LibraryAction } from '../shared/library'
@@ -9,7 +10,7 @@ interface View {
   practice: string[] | null
   selected: string | null
   collapsed: boolean
-  settingsOpen: boolean
+  settingsOpen: Kind | null
 }
 
 export const useView = create<View>(() => ({
@@ -18,7 +19,7 @@ export const useView = create<View>(() => ({
   today: false,
   selected: null,
   practice: null,
-  settingsOpen: false,
+  settingsOpen: null,
   collapsed: false
 }))
 

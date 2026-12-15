@@ -153,9 +153,9 @@ export function Study({ cards, selected, edit }: Props) {
         rows={3} placeholder="输入你的回答…" onChange={event => setResponse(event.target.value)} />
       {response.length > 20000 && <p role="alert">请将回答缩短到 20000 字以内</p>}
       <div className="row">
-        {speech ? <VoiceInput disabled={grading} setBusy={setRecording}
+        {settingsOpen ? null : speech ? <VoiceInput disabled={grading} setBusy={setRecording}
           append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
-          : <button className="quiet" onClick={() => useView.setState({ settingsOpen: true })}>配置语音输入</button>}
+          : <button className="quiet" onClick={() => useView.setState({ settingsOpen: 'speech' })}>配置语音输入</button>}
         {grading ? <button onClick={() => window.remna.cancelGrade()}>取消批改</button> :
           <button className="primary" disabled={recording || !response.trim() || response.length > 20000} onClick={submit}>提交批改</button>}
       </div>

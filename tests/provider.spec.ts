@@ -7,7 +7,9 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 
-test('模型设置、重启、批改取消、异常重试、参考答案与评级覆盖', async () => {
+test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖、离线加练与到期', async () => {
+  const realTime = process.env.REMNA_REAL_TIME === '1'
+  if (realTime) test.setTimeout(120_000)
   const folder = await mkdtemp(join(tmpdir(), 'remna-model-'))
   const desktop = resolve('apps/desktop')
   const binary = process.env.REMNA_PACKAGED
@@ -79,16 +81,30 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
       const app = await electron.launch({ executablePath, args })
       try {
         const page = await app.firstWindow()
+        if (realTime) await app.evaluate(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows()[0]
+          window.webContents.setBackgroundThrottling(false)
+          window.hide()
+        })
         const button = (name: string) => page.getByRole('button', { name, exact: true })
-        await button('模型设置').click()
         if (fresh) {
+          await button('导入资料').click()
+          await page.getByLabel('粘贴文本').fill('首次导入')
+          await button('保存并预览').click()
+          await page.getByLabel('出题要求').fill('保留这条要求')
+          await button('配置文本模型').click()
           await page.getByLabel('API 地址').fill(base)
           await page.getByLabel('模型名称').fill('mock-model')
           await page.getByLabel('API Key').fill(key)
           await button('保存').click()
+          await expect(button('生成卡片')).toBeEnabled()
+          await expect(page.getByLabel('出题要求')).toHaveValue('保留这条要求')
+          await expect(page.getByText(/生成时向 mock-model/)).toBeVisible()
+          await button('关闭').click()
           await expect(page.getByRole('dialog')).toHaveCount(0)
           expect(await readFile(join(folder, 'text-model.json'), 'utf8')).not.toContain(key)
         } else {
+          await button('模型设置').click()
           await expect(page.getByLabel('API Key')).toHaveValue('')
           await button('测试连接').click()
           await expect(page.getByRole('status')).toContainText('工具可用')
@@ -98,12 +114,6 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
           await button('测试连接').click()
           await expect(page.getByRole('status')).toContainText('重新输入密钥')
           await button('取消').click()
-          await button('模型设置').click()
-          await button('语音').click()
-          await page.getByLabel('API 地址').fill(base)
-          await page.getByLabel('模型名称').fill('mock-speech')
-          await page.getByLabel('API Key').fill(key)
-          await button('保存').click()
           await button('创建第一个分类').click()
           await page.getByLabel('分类名称').fill('Redis')
           await button('保存').click()
@@ -117,6 +127,12 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
           await button('保存').click()
           await button('今日复习 1').click()
           await button('开始复习').click()
+          await button('配置语音输入').click()
+          await expect(button('语音')).toHaveAttribute('aria-pressed', 'true')
+          await page.getByLabel('API 地址').fill(base)
+          await page.getByLabel('模型名称').fill('mock-speech')
+          await page.getByLabel('API Key').fill(key)
+          await button('保存').click()
           const input = page.getByLabel('你的回答')
           await page.evaluate(() => {
             let deny = true
@@ -193,7 +209,7 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
           await expect(button('确认入库 2 张')).toBeEnabled()
           await page.getByRole('checkbox').last().uncheck()
           await page.getByRole('textbox', { name: '背面' }).first().fill('编辑后的答案')
-          const doc = await page.evaluate(async () => (await window.remna.documents())[0])
+          const doc = await page.evaluate(async () => (await window.remna.documents()).find(item => item.title.startsWith('RDB'))!)
           const batch = await page.evaluate(id => window.remna.batch(id), doc.id)
           await button('确认入库 1 张').click()
           await expect(button('全部卡片 2')).toBeVisible()
@@ -206,13 +222,61 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
           await expect(page.getByText('编辑后的答案')).toBeVisible()
           await page.locator('summary').click()
           await expect(page.locator('.flash details p')).toHaveText('快照')
+          await button('返回列表').click()
+          await button('今日复习 1').click()
+          await button('开始复习').click()
+          await button('语音输入').click()
+          await page.getByText('1 秒', { exact: true }).waitFor()
+          await button('结束录音').click()
+          await expect(input).toHaveValue('转写示例')
+          await input.fill('RDB 快照')
+          await button('提交批改').click()
+          await expect(page.getByText('AI 建议 · 良好')).toBeVisible()
+          expect(requests.at(-1)).toEqual({
+            front: '快照类型', back: '编辑后的答案', response: 'RDB 快照'
+          })
+          await page.getByRole('button', { name: /^重来/ }).click()
+          await expect(button('今日复习 0')).toBeVisible()
+          const imported = () => page.evaluate(async () =>
+            (await window.remna.library({ op: 'list' })).cards.find(card => card.front === '快照类型')!)
+          const planned = await imported()
+          expect(planned.dueAt).toBeGreaterThan(Date.now())
+          expect(planned.dueAt).toBeLessThanOrEqual(Date.now() + 60_000)
+
+          // Take the provider offline and continue the same session via self-assessment.
+          await new Promise<void>(resolve => server.close(() => resolve()))
+          await button('继续加练').click()
+          await input.fill('离线回答')
+          await button('提交批改').click()
+          await expect(page.getByRole('alert')).toContainText('无法连接模型服务')
+          await expect(input).toHaveValue('离线回答')
+          await button('自评').click()
+          await button('查看背面').click()
+          await button('下一张').click()
+          await button('查看背面').click()
+          await button('完成加练').click()
+          await button('浏览卡片').click()
+          await expect(button('今日复习 0')).toBeVisible()
+          expect((await imported()).dueAt).toBe(planned.dueAt)
+          if (!realTime) {
+            await page.clock.install()
+            await page.clock.fastForward(90_000)
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+          }
+          await button('今日复习 1').click({ timeout: realTime ? 80_000 : 5_000 })
+          await button('开始复习').click()
+          await expect(page.getByRole('heading', { name: '快照类型' })).toBeVisible()
+          if (realTime) {
+            await button('查看背面').click()
+            await expect(page.locator('.ratings button')).toHaveCount(4)
+          }
         }
       } finally {
         await app.close()
       }
     }
   } finally {
-    server.close()
+    if (server.listening) server.close()
     await rm(folder, { recursive: true, force: true })
   }
 })
