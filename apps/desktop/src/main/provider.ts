@@ -103,3 +103,14 @@ export async function probe(update: Update) {
   }, undefined, update).then(result => result.tool_calls?.[0]?.function.name === 'ping').catch(() => false)
   return ['对话可用', structured ? 'JSON 可用' : 'JSON 未验证', calls ? '工具可用' : '工具未验证'].join(' · ')
 }
+
+export async function transcribe(audio: Uint8Array) {
+  const { base, model, secret } = resolve('speech')
+  const body = new FormData()
+  body.set('model', model)
+  body.set('file', new Blob([new Uint8Array(audio)], { type: 'audio/webm' }), 'answer.webm')
+  const data = await request(base + '/audio/transcriptions', secret, body)
+  const result = z.object({ text: z.string().trim().min(1).max(20000) }).safeParse(data)
+  if (!result.success) throw new Error('没有识别到文字')
+  return result.data.text
+}

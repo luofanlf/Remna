@@ -52,6 +52,7 @@ export interface Preview {
 declare global {
   interface Window {
     remna: {
+      transcribe: (bytes: Uint8Array) => Promise<string>
       grade: (card: Reference, response: string) => Promise<Feedback>
       cancelGrade: () => Promise<void>
       settings: (kind: Kind) => Promise<Settings>

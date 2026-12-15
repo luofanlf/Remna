@@ -1,3 +1,4 @@
+import { VoiceInput } from './VoiceInput'
 import type { Grading } from '../shared/ai'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, RotateCcw } from 'lucide-react'
@@ -20,6 +21,8 @@ export function Study({ cards, selected, edit }: Props) {
   const [busy, setBusy] = useState(false)
   const [back, setBack] = useState('')
   const [ai, setAi] = useState(true)
+  const [speech, setSpeech] = useState(false)
+  const [recording, setRecording] = useState(false)
   const [configured, setConfigured] = useState(false)
   const [response, setResponse] = useState('')
   const [result, setResult] = useState<Grading>()
@@ -27,6 +30,7 @@ export function Study({ cards, selected, edit }: Props) {
   const suggested = result?.feedback.suggestedRating
   const settingsOpen = useView(state => state.settingsOpen)
   useEffect(() => {
+    void window.remna.settings('speech').then(settings => setSpeech(!!settings.base)).catch(() => setSpeech(false))
     void window.remna.settings('text').then(settings => setConfigured(!!settings.base)).catch(() => setConfigured(false))
   }, [settingsOpen])
   useEffect(() => () => { void window.remna.cancelGrade() }, [])
@@ -106,8 +110,8 @@ export function Study({ cards, selected, edit }: Props) {
         <button className="quiet" onClick={() => open(true)}><Pencil />编辑卡片</button>}
     </div>
     {configured && !back && <div className="switch w-fit">
-      <button disabled={grading} aria-pressed={ai} onClick={() => setAi(true)}>AI 批改</button>
-      <button disabled={grading} aria-pressed={!ai} onClick={() => setAi(false)}>自评</button>
+      <button disabled={grading || recording} aria-pressed={ai} onClick={() => setAi(true)}>AI 批改</button>
+      <button disabled={grading || recording} aria-pressed={!ai} onClick={() => setAi(false)}>自评</button>
     </div>}
     <article className="flash">
       <div className="row">
@@ -135,17 +139,20 @@ export function Study({ cards, selected, edit }: Props) {
         <button className="quiet" onClick={() => { setBack(''); setPreview(undefined); setResult(undefined) }}><RotateCcw />回到正面</button>
       </> : <>
         <div className="question"><h1>{card.front}</h1></div>
-        <button disabled={grading} className={configured && ai ? "quiet" : "primary"} onClick={() => { setResult(undefined); void open(false) }}>查看背面</button>
+        <button disabled={grading || recording} className={configured && ai ? "quiet" : "primary"} onClick={() => { setResult(undefined); void open(false) }}>查看背面</button>
       </>}
       {error && <p role="alert">{error}</p>}
     </article>
     {configured && ai && !back && <div className="answer-box">
-      <textarea aria-label="你的回答" value={response} maxLength={20000} disabled={grading}
+      <textarea aria-label="你的回答" value={response} maxLength={20000} disabled={grading || recording}
         rows={3} placeholder="输入你的回答…" onChange={event => setResponse(event.target.value)} />
+      {response.length > 20000 && <p role="alert">请将回答缩短到 20000 字以内</p>}
       <div className="row">
-        <small>按卡片背面批改</small>
+        {speech ? <VoiceInput disabled={grading} setBusy={setRecording}
+          append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
+          : <button className="quiet" onClick={() => useView.setState({ settingsOpen: true })}>配置语音输入</button>}
         {grading ? <button onClick={() => window.remna.cancelGrade()}>取消批改</button> :
-          <button className="primary" disabled={!response.trim()} onClick={submit}>提交批改</button>}
+          <button className="primary" disabled={recording || !response.trim() || response.length > 20000} onClick={submit}>提交批改</button>}
       </div>
     </div>}
     {preview && <section className="schedule">

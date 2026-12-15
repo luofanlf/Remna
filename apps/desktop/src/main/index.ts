@@ -23,6 +23,12 @@ async function createWindow(library: ReturnType<typeof openLibrary>) {
     }
   })
 
+  const session = window.webContents.session
+  session.setPermissionRequestHandler((source, permission, respond, details) => {
+    const audio = permission === 'media' && 'mediaTypes' in details && details.mediaTypes?.length === 1 &&
+      details.mediaTypes[0] === 'audio'
+    respond(source === window.webContents && !!audio)
+  })
   registerLibrary(window, library)
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', event => event.preventDefault())

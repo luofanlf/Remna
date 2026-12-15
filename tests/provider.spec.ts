@@ -14,6 +14,7 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
   const executablePath = binary || join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
   const key = crypto.randomUUID()
   const requests: { front: string; back: string; response: string }[] = []
+  let uploads = 0
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer ' + key) {
       res.writeHead(401).end()
@@ -21,6 +22,13 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
     }
     let body = ''
     for await (const chunk of req) body += chunk
+    if (req.url === '/v1/audio/transcriptions') {
+      uploads++
+      if (!body.includes('answer.webm') || !body.includes('mock-speech') || uploads === 1) {
+        res.writeHead(400).end()
+      } else res.end(JSON.stringify({ text: '转写示例' }))
+      return
+    }
     const payload = JSON.parse(body)
     if (payload.messages[0].role === 'system') {
       const input = JSON.parse(payload.messages[1].content)
@@ -68,6 +76,12 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
           await button('测试连接').click()
           await expect(page.getByRole('status')).toContainText('重新输入密钥')
           await button('取消').click()
+          await button('模型设置').click()
+          await button('语音').click()
+          await page.getByLabel('API 地址').fill(base)
+          await page.getByLabel('模型名称').fill('mock-speech')
+          await page.getByLabel('API Key').fill(key)
+          await button('保存').click()
           await button('创建第一个分类').click()
           await page.getByLabel('分类名称').fill('Redis')
           await button('保存').click()
@@ -82,6 +96,44 @@ test('模型设置、重启、批改取消、异常重试、参考答案与评�
           await button('今日复习 1').click()
           await button('开始复习').click()
           const input = page.getByLabel('你的回答')
+          await page.evaluate(() => {
+            let deny = true
+            const context = new AudioContext()
+            const oscillator = context.createOscillator()
+            oscillator.start()
+            navigator.mediaDevices.getUserMedia = async () => {
+              if (deny) {
+                deny = false
+                throw new DOMException('denied', 'NotAllowedError')
+              }
+              const output = context.createMediaStreamDestination()
+              oscillator.connect(output)
+              document.body.dataset.track = 'live'
+              const track = output.stream.getAudioTracks()[0]
+              const stop = track.stop.bind(track)
+              track.stop = () => {
+                stop()
+                document.body.dataset.track = track.readyState
+              }
+              return output.stream
+            }
+          })
+          await input.fill('原有文字')
+          await button('语音输入').click()
+          await expect(page.getByRole('alert')).toContainText('无法使用麦克风')
+          await button('语音输入').click()
+          await button('取消录音').click()
+          await expect(page.locator('body')).toHaveAttribute('data-track', 'ended')
+          expect(uploads).toBe(0)
+          await button('语音输入').click()
+          await page.getByText('1 秒', { exact: true }).waitFor()
+          await button('结束录音').click()
+          await expect(page.getByRole('alert')).toContainText('转写失败')
+          await expect(input).toHaveValue('原有文字')
+          await button('语音输入').click()
+          await page.getByText('1 秒', { exact: true }).waitFor()
+          await button('结束录音').click()
+          await expect(input).toHaveValue('原有文字 转写示例')
           await input.fill('慢响应')
           await button('提交批改').click()
           await button('取消批改').click()

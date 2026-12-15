@@ -1,3 +1,4 @@
+import { transcribe } from './provider'
 import { z } from 'zod'
 import { grade } from './grading'
 import { probe, save, service, settings } from './provider'
@@ -46,6 +47,12 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
       if (grading === controller) grading = undefined
     }
   })
+  ipcMain.handle('transcribe', (event, audio) => {
+    check(event)
+    if (!(audio instanceof Uint8Array) || !audio.length || audio.byteLength > 20_000_000)
+      throw new Error('录音为空或过长，请重新录制')
+    return transcribe(audio)
+  })
   ipcMain.handle('preview', (event, input: unknown) => {
     check(event)
     return library.preview(reference.parse(input))
@@ -73,6 +80,7 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     ipcMain.removeHandler('probe')
     ipcMain.removeHandler('grade')
     ipcMain.removeHandler('cancelGrade')
+    ipcMain.removeHandler('transcribe')
     ipcMain.removeHandler('library')
     ipcMain.removeHandler('answer')
     ipcMain.removeHandler('preview')

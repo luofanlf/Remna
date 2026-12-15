@@ -98,3 +98,6 @@ input[type=checkbox] { width: 16px; height: 16px; }
 .feedback { border-top: 1px solid var(--line); padding-top: 16px; }
 .answer-box { margin-top: 16px; background: var(--paper); padding: 15px; border: 1px solid var(--line); border-radius: 14px; }
 .answer-box textarea { background: transparent; resize: vertical; border: none; margin-bottom: 10px; }
+.recording { color: light-dark(#ac2724, #f39591); }
+.answer-box .row { flex-wrap: wrap; }
+.answer-box .toolbar { flex-wrap: wrap; }

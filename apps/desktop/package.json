@@ -45,7 +45,10 @@
       "output": "release"
     },
     "mac": {
-      "identity": null
+      "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Remna 仅在你开始语音回答时使用麦克风，并在结束后向配置的服务发送录音转写。"
+      }
     },
     "electronDist": "node_modules/electron/dist"
   }
