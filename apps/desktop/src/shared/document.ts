@@ -53,13 +53,6 @@ export interface Batch {
   completed: number
   cards: Draft[]
 }
-export interface Generation {
-  token: string
-  documentId: string
-  preferred: string
-  section: number
-  instruction: string
-}
 export interface Citation {
   title: string
   quote: string

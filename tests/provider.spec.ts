@@ -17,7 +17,10 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
   const key = crypto.randomUUID()
   const requests: { front: string; back: string; response: string }[] = []
   let uploads = 0
-  let failSection = true
+  let firstSections = 0
+  let secondSections = 0
+  let releaseSection!: () => void
+  const paused = new Promise<void>(resolve => { releaseSection = resolve })
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer ' + key) {
       res.writeHead(401).end()
@@ -42,8 +45,9 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
         return
       }
       const second = JSON.parse(payload.messages[1].content).section.text.includes('AOF')
-      if (second && failSection) {
-        failSection = false
+      if (!second) firstSections++
+      if (second && ++secondSections === 1) await paused
+      else if (second && secondSections === 2) {
         res.writeHead(503).end()
         return
       }
@@ -204,11 +208,22 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await page.getByLabel('粘贴文本').fill(notes)
           await button('保存并预览').click()
           await button('生成卡片').click()
+          await expect.poll(() => secondSections).toBe(1)
+          await expect(page.getByText(/已完成 1 段/)).toBeVisible()
+          const firstBack = page.getByRole('textbox', { name: '背面' }).first()
+          await firstBack.fill('编辑后的答案')
+          await button('停止生成').click()
+          await expect(button('继续生成')).toBeVisible()
+          releaseSection()
+          await button('继续生成').click()
           await expect(page.getByRole('alert')).toContainText('503')
+          await expect(firstBack).toHaveValue('编辑后的答案')
           await button('继续生成').click()
           await expect(button('确认入库 2 张')).toBeEnabled()
           await page.getByRole('checkbox').last().uncheck()
-          await page.getByRole('textbox', { name: '背面' }).first().fill('编辑后的答案')
+          expect(firstSections).toBe(1)
+          expect(secondSections).toBe(3)
+          await expect(firstBack).toHaveValue('编辑后的答案')
           const doc = await page.evaluate(async () => (await window.remna.documents()).find(item => item.title.startsWith('RDB'))!)
           const batch = await page.evaluate(id => window.remna.batch(id), doc.id)
           await button('确认入库 1 张').click()
@@ -276,6 +291,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
       }
     }
   } finally {
+    releaseSection()
     if (server.listening) server.close()
     await rm(folder, { recursive: true, force: true })
   }

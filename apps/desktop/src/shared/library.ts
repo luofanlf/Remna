@@ -1,5 +1,6 @@
-import type { Source, Batch, Generation, Citation } from './document'
-import { feedbackSchema, type Feedback, type Kind, type Settings, type Update } from './ai'
+import type { Task, TaskResult, TaskUpdate } from './tasks'
+import type { Source, Batch, Citation } from './document'
+import { feedbackSchema, type Kind, type Settings, type Update } from './ai'
 import { z } from 'zod'
 
 export interface Deck {
@@ -58,15 +59,13 @@ declare global {
     remna: {
       backup: (restore: boolean) => Promise<string>
       batch: (documentId: string) => Promise<Batch>
-      generate: (request: Generation) => Promise<Batch>
-      stopGeneration: (token: string) => Promise<void>
+      runTask: (task: Task, onUpdate?: (update: TaskUpdate) => void) => Promise<TaskResult>
+      cancelTask: (taskId: string) => Promise<void>
       citation: (cardId: string) => Promise<Citation | null>
       addDocument: (input: Omit<Source, 'id'>) => Promise<{ source: Source; existing: boolean }>
       document: (id: string) => Promise<Source>
       documents: () => Promise<Pick<Source, 'id' | 'title'>[]>
       transcribe: (bytes: Uint8Array) => Promise<string>
-      grade: (card: Reference, response: string) => Promise<Feedback>
-      cancelGrade: () => Promise<void>
       settings: (kind: Kind) => Promise<Settings>
       configure: (kind: Kind, update: Update) => Promise<Settings>
       probe: (update: Update) => Promise<string>

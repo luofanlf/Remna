@@ -1,10 +1,7 @@
 import { backupDialog } from './backup-dialog'
-import { generate, grade } from '../agent/runtime'
-import { sectionTools } from './agent-tools'
-
-import { chat, transcribe } from './provider'
+import { createAgentTasks } from './agent-tasks'
+import { chat, transcribe, probe, save, service, settings } from './provider'
 import { z } from 'zod'
-import { probe, save, service, settings } from './provider'
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { actionSchema, reference } from '../shared/library'
 import type { openLibrary } from './database'
@@ -27,28 +24,23 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     check(event)
     return probe(update)
   })
-  let grading: AbortController | undefined
-  window.once('closed', () => grading?.abort())
-  ipcMain.handle('cancelGrade', event => {
-    check(event)
-    grading?.abort()
-  })
-  ipcMain.handle('grade', async (event, raw, text) => {
-    check(event)
-    const card = reference.parse(raw)
-    const response = z.string().trim().min(1).max(20000).parse(text)
-    const { front, back } = library.content(card)
-    grading?.abort()
-    const controller = new AbortController()
-    grading = controller
-    try {
-      const feedback = await grade({ version: 1, front, back, response }, chat, controller.signal)
-      controller.signal.throwIfAborted()
-      library.content(card)
-      return feedback
-    } finally {
-      if (grading === controller) grading = undefined
+  const tasks = createAgentTasks(library, chat, update => {
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+      window.webContents.send('agent:update', update)
     }
+  })
+  window.once('closed', tasks.cancelAll)
+  window.webContents.on('render-process-gone', tasks.cancelAll)
+  window.webContents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) tasks.cancelAll()
+  })
+  ipcMain.handle('agent:run', (event, raw) => {
+    check(event)
+    return tasks.run(raw)
+  })
+  ipcMain.handle('agent:cancel', (event, id) => {
+    check(event)
+    tasks.cancel(z.uuid().parse(id))
   })
   ipcMain.handle('transcribe', (event, audio) => {
     check(event)
@@ -68,8 +60,6 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     check(event)
     return library.documents.list()
   })
-  let job: { token: string; controller: AbortController } | undefined
-  window.once('closed', () => job?.controller.abort())
   ipcMain.handle('batch', (event, id) => {
     check(event)
     return library.drafts.batch(z.string().length(64).parse(id))
@@ -78,42 +68,9 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     check(event)
     return library.drafts.citation(z.uuid().parse(id))
   })
-  ipcMain.handle('stopGeneration', (event, token) => {
-    check(event)
-    if (job && token === job.token) job.controller.abort()
-  })
-  ipcMain.handle('generate', async (event, raw) => {
-    check(event)
-    const { token, documentId, section, preferred, instruction } = z.object({
-      token: z.uuid(), documentId: z.string().length(64), section: z.int().nonnegative(),
-      preferred: z.string().max(36), instruction: z.string().max(500)
-    }).parse(raw)
-    const batch = library.drafts.batch(documentId)
-    if (section !== batch.completed) return batch
-    const part = library.documents.get(documentId).sections[section]
-    if (!part) throw new Error('找不到这一段资料')
-    const snapshot = library.read()
-    const deck = snapshot.decks.find(item => item.id === preferred)
-    if (preferred && !deck) throw new Error('目标分类不存在')
-    const controller = new AbortController()
-    job?.controller.abort()
-    job = { token, controller }
-    try {
-      const cards = await generate({
-        version: 1, section: part, preferred: deck?.name ?? '', instruction
-      }, chat, sectionTools(part, snapshot), controller.signal)
-      controller.signal.throwIfAborted()
-      library.drafts.save(documentId, section, cards.map(card => ({
-        ...card, category: deck?.name ?? card.category
-      })))
-      return library.drafts.batch(documentId)
-    } finally {
-      if (job?.controller === controller) job = undefined
-    }
-  })
   ipcMain.handle('backup', (event, restore) => {
     check(event)
-    if (job || grading) throw new Error('请先结束当前模型任务')
+    if (tasks.busy()) throw new Error('请先结束当前模型任务')
     return backupDialog(window, library, z.boolean().parse(restore))
   })
   ipcMain.handle('preview', (event, input: unknown) => {
@@ -141,16 +98,14 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     ipcMain.removeHandler('settings')
     ipcMain.removeHandler('configure')
     ipcMain.removeHandler('probe')
-    ipcMain.removeHandler('grade')
-    ipcMain.removeHandler('cancelGrade')
+    ipcMain.removeHandler('agent:run')
+    ipcMain.removeHandler('agent:cancel')
     ipcMain.removeHandler('transcribe')
     ipcMain.removeHandler('addDocument')
     ipcMain.removeHandler('document')
     ipcMain.removeHandler('documents')
     ipcMain.removeHandler('citation')
     ipcMain.removeHandler('batch')
-    ipcMain.removeHandler('generate')
-    ipcMain.removeHandler('stopGeneration')
     ipcMain.removeHandler('backup')
     ipcMain.removeHandler('library')
     ipcMain.removeHandler('answer')

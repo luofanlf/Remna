@@ -26,7 +26,7 @@ export function DraftList({ source, close }: { source: Source; close: () => void
       setReady(true)
     }).catch(() => setError('无法读取草稿'))
     return () => {
-      if (run.current) void window.remna.stopGeneration(run.current)
+      if (run.current) void window.remna.cancelTask(run.current)
       run.current = null
     }
   }, [source.id])
@@ -41,29 +41,40 @@ export function DraftList({ source, close }: { source: Source; close: () => void
   }, [settingsOpen])
 
   async function generate() {
-    const token = crypto.randomUUID()
-    run.current = token
+    if (run.current) return
+    const taskId = crypto.randomUUID()
+    run.current = taskId
     setRunning(true)
     setError('')
+
+    let latest = completed
+    async function refresh() {
+      const batch = await window.remna.batch(source.id)
+      if (run.current !== taskId || batch.completed < latest) return
+      latest = batch.completed
+      setRows(previous => {
+        const edits = new Map(previous.map(row => [row.id, row]))
+        return batch.cards.map(card => edits.get(card.id) ?? { ...card, selected: !card.duplicate })
+      })
+      setCompleted(batch.completed)
+    }
+
     try {
-      let cursor = completed
-      while (cursor < total && run.current === token) {
-        const batch = await window.remna.generate({
-          token, documentId: source.id, section: cursor, preferred, instruction
-        })
-        if (run.current !== token) return
-        if (batch.completed <= cursor) throw new Error('任务进度未更新，请重新打开资料')
-        setRows(old => {
-          const edits = new Map(old.map(row => [row.id, row]))
-          return batch.cards.map(card => edits.get(card.id) ?? { ...card, selected: !card.duplicate })
-        })
-        cursor = batch.completed
-        setCompleted(cursor)
-      }
-    } catch (err) {
-      if (run.current === token) setError(String(err).split('Error: ').pop() || '制卡失败，请重试')
+      const result = await window.remna.runTask({
+        version: 1, method: 'cards.generate', taskId, documentId: source.id, preferred, instruction
+      }, update => {
+        if (update.type === 'progress' && update.completed < update.total && run.current === taskId) {
+          // The terminal refresh below retries any failed intermediate read.
+          void refresh().catch(() => {})
+        }
+      })
+      if (run.current !== taskId || result.taskId !== taskId) return
+      await refresh()
+      if (result.type === 'failed') setError(result.message)
+    } catch {
+      if (run.current === taskId) setError('制卡失败，请重新打开资料后重试')
     } finally {
-      if (run.current === token) {
+      if (run.current === taskId) {
         setRunning(false)
         run.current = null
       }
@@ -102,10 +113,8 @@ export function DraftList({ source, close }: { source: Source; close: () => void
         : '资料已保存在本机。配置文本模型后即可生成卡片。'}</small>
       {!service ? <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
         : running ? <button onClick={() => {
-        if (run.current) void window.remna.stopGeneration(run.current)
-        run.current = null
-        setRunning(false)
-      }}>停止生成</button> : <button className="primary" disabled={saving} onClick={generate}>
+          if (run.current) void window.remna.cancelTask(run.current)
+        }}>停止生成</button> : <button className="primary" disabled={saving} onClick={generate}>
         {completed ? '继续生成' : '生成卡片'}
       </button>}
     </>}

@@ -1,7 +1,7 @@
 import type { Citation } from '../shared/document'
 import { VoiceInput } from './VoiceInput'
 import type { Grading } from '../shared/ai'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, RotateCcw } from 'lucide-react'
 import { intervalLabel } from '../shared/queue'
 import type { CardSummary, Preview } from '../shared/library'
@@ -35,7 +35,16 @@ export function Study({ cards, selected, edit }: Props) {
     void window.remna.settings('speech').then(settings => setSpeech(!!settings.base)).catch(() => setSpeech(false))
     void window.remna.settings('text').then(settings => setConfigured(!!settings.base)).catch(() => setConfigured(false))
   }, [settingsOpen])
-  useEffect(() => () => { void window.remna.cancelGrade() }, [])
+  const active = useRef<string | null>(null)
+  function cancelGrade() {
+    if (active.current) void window.remna.cancelTask(active.current)
+    active.current = null
+    setGrading(false)
+  }
+  useEffect(() => () => {
+    if (active.current) void window.remna.cancelTask(active.current)
+    active.current = null
+  }, [])
   const [error, setError] = useState('')
   const index = cards.findIndex(card => card.id === selected)
   const card = cards[index]
@@ -61,16 +70,27 @@ export function Study({ cards, selected, edit }: Props) {
 
   async function submit() {
     if (grading || !response.trim()) return
+    const taskId = crypto.randomUUID()
+    active.current = taskId
     setGrading(true)
     setError('')
     try {
-      const feedback = await window.remna.grade({ id: card.id, revision: card.revision }, response)
-      setResult({ response, feedback })
+      const result = await window.remna.runTask({
+        version: 1, method: 'answer.grade', taskId,
+        card: { id: card.id, revision: card.revision }, response
+      })
+      if (active.current !== taskId || result.taskId !== taskId || result.type === 'cancelled') return
+      if (result.type === 'failed') return setError(result.message)
+      if (result.method !== 'answer.grade') throw new Error()
+      setResult({ response, feedback: result.feedback })
       await open(false)
-    } catch (err) {
-      setError(String(err).split('Error: ').pop() || '批改失败，请重试或查看背面自评')
+    } catch {
+      if (active.current === taskId) setError('批改失败，请重试或查看背面自评')
     } finally {
-      setGrading(false)
+      if (active.current === taskId) {
+        active.current = null
+        setGrading(false)
+      }
     }
   }
 
@@ -156,7 +176,7 @@ export function Study({ cards, selected, edit }: Props) {
         {settingsOpen ? null : speech ? <VoiceInput disabled={grading} setBusy={setRecording}
           append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
           : <button className="quiet" onClick={() => useView.setState({ settingsOpen: 'speech' })}>配置语音输入</button>}
-        {grading ? <button onClick={() => window.remna.cancelGrade()}>取消批改</button> :
+        {grading ? <button onClick={cancelGrade}>取消批改</button> :
           <button className="primary" disabled={recording || !response.trim() || response.length > 20000} onClick={submit}>提交批改</button>}
       </div>
     </div>}
