@@ -1,7 +1,7 @@
+import { TaskError } from '../agent/error'
 import { z } from 'zod'
 import type { Library } from '../shared/library'
 import type { Section } from '../shared/document'
-
 import type { ToolAccess } from '../agent/runtime'
 
 export function sectionTools(section: Section, library: Library): ToolAccess {
@@ -34,10 +34,15 @@ export function sectionTools(section: Section, library: Library): ToolAccess {
   const seen = new Set<string>()
   function execute(name: string, raw: string) {
     const tool = allowed.find(item => item.name === name)
-    if (!tool) throw new Error('拒绝未授权的工具')
-    const args = tool.schema.parse(JSON.parse(raw))
+    if (!tool) throw new TaskError('拒绝未授权的工具')
+    let args
+    try {
+      args = tool.schema.parse(JSON.parse(raw))
+    } catch {
+      throw new TaskError('工具参数无效，请重试')
+    }
     const signature = name + JSON.stringify(args)
-    if (seen.has(signature)) throw new Error('工具调用重复，请重试')
+    if (seen.has(signature)) throw new TaskError('工具调用重复，请重试')
     seen.add(signature)
     return tool.run(args)
   }

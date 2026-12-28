@@ -1,3 +1,4 @@
+import { TaskError } from '../agent/error'
 import { app, safeStorage } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -31,7 +32,7 @@ function address(value: string) {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if (url.username || url.password || url.search || url.hash ||
       (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) {
-    throw new Error('请使用 HTTPS 地址或本机 HTTP 地址，不带凭据、查询或片段')
+    throw new TaskError('请使用 HTTPS 地址或本机 HTTP 地址，不带凭据、查询或片段')
   }
   return url.href.replace(/\/+$/, '')
 }
@@ -39,11 +40,11 @@ function address(value: string) {
 function resolve(kind: Kind, update?: Update) {
   const current = read(kind)
   const parsed = endpoint.safeParse(update ?? current)
-  if (!parsed.success) throw new Error('请检查服务地址、模型名称与密钥')
+  if (!parsed.success) throw new TaskError('请检查服务地址、模型名称与密钥')
   const { base, model, key } = parsed.data
   const normalized = address(base)
   if (current.encrypted && normalized !== current.base && key === undefined)
-    throw new Error('更换地址后请重新输入密钥，或清除原密钥')
+    throw new TaskError('更换地址后请重新输入密钥，或清除原密钥')
   const secret = key ?? (current.encrypted
     ? safeStorage.decryptString(Buffer.from(current.encrypted, 'base64')) : '')
   return { base: normalized, model, secret }
@@ -51,7 +52,7 @@ function resolve(kind: Kind, update?: Update) {
 
 export function save(kind: Kind, update: Update) {
   const { base, model, secret } = resolve(kind, update)
-  if (secret && !safeStorage.isEncryptionAvailable()) throw new Error('系统钥匙串不可用')
+  if (secret && !safeStorage.isEncryptionAvailable()) throw new TaskError('系统钥匙串不可用')
   const encrypted = secret ? safeStorage.encryptString(secret).toString('base64') : undefined
   const file = path(kind)
   writeFileSync(file + '.tmp', JSON.stringify({ base, model, encrypted }), { mode: 0o600 })
@@ -67,9 +68,9 @@ async function request(url: string, secret: string, body: FormData | string, sig
   const response = await fetch(url, {
     body, method: 'POST', headers, redirect: 'error',
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout
-  }).catch(() => { throw new Error(timeout.aborted ? '服务响应超时' : '无法连接模型服务') })
-  if (!response.ok) throw new Error('模型服务返回 HTTP ' + response.status)
-  return response.json().catch(() => { throw new Error('模型没有返回 JSON') })
+  }).catch(() => { throw new TaskError(timeout.aborted ? '服务响应超时' : '无法连接模型服务') })
+  if (!response.ok) throw new TaskError('模型服务返回 HTTP ' + response.status)
+  return response.json().catch(() => { throw new TaskError('模型没有返回 JSON') })
 }
 
 const chatResponse = z.object({
@@ -86,7 +87,7 @@ export async function chat(payload: object, signal?: AbortSignal, update?: Updat
   const { base, model, secret } = resolve('text', update)
   const result = await request(base + '/chat/completions', secret, JSON.stringify({ ...payload, model }), signal)
   const parsed = chatResponse.safeParse(result)
-  if (!parsed.success) throw new Error('对话响应格式不兼容')
+  if (!parsed.success) throw new TaskError('对话响应格式不兼容')
   return parsed.data.choices[0].message
 }
 
@@ -111,6 +112,6 @@ export async function transcribe(audio: Uint8Array) {
   body.set('file', new Blob([new Uint8Array(audio)], { type: 'audio/webm' }), 'answer.webm')
   const data = await request(base + '/audio/transcriptions', secret, body)
   const result = z.object({ text: z.string().trim().min(1).max(20000) }).safeParse(data)
-  if (!result.success) throw new Error('没有识别到文字')
+  if (!result.success) throw new TaskError('没有识别到文字')
   return result.data.text
 }
