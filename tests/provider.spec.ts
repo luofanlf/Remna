@@ -17,6 +17,8 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
   const key = crypto.randomUUID()
   const requests: { front: string; back: string; response: string }[] = []
   let uploads = 0
+  let pendingReload = false
+  let disconnected = false
   let firstSections = 0
   let secondSections = 0
   let releaseSection!: () => void
@@ -37,6 +39,11 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
     }
     const payload = JSON.parse(body)
     if (payload.tools && payload.messages[0].role === 'system') {
+      if (JSON.parse(payload.messages[1].content).section.text === '首次导入') {
+        pendingReload = true
+        res.once('close', () => { disconnected = true })
+        return
+      }
       if (payload.messages.length === 2) {
         const message = { role: 'assistant', tool_calls: [
           { id: '1', type: 'function', function: { name: 'search_cards', arguments: '{"keyword":"Redis"}' } }
@@ -104,8 +111,16 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await expect(button('生成卡片')).toBeEnabled()
           await expect(page.getByLabel('出题要求')).toHaveValue('保留这条要求')
           await expect(page.getByText(/生成时向 mock-model/)).toBeVisible()
-          await button('关闭').click()
+          await button('生成卡片').click()
+          await expect.poll(() => pendingReload).toBe(true)
+          await page.reload()
+          await expect.poll(() => disconnected).toBe(true)
           await expect(page.getByRole('dialog')).toHaveCount(0)
+          const interrupted = await page.evaluate(async () => {
+            const [source] = await window.remna.documents()
+            return window.remna.batch(source.id)
+          })
+          expect(interrupted).toEqual({ completed: 0, cards: [] })
           expect(await readFile(join(folder, 'text-model.json'), 'utf8')).not.toContain(key)
         } else {
           await button('模型设置').click()

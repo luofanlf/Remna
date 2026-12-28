@@ -16,7 +16,8 @@
 
 ```text
 apps/desktop/src/
-  main/          应用生命周期、服务装配、IPC、凭据
+  agent/         制卡与批改运行时，接收模型与工具接口
+  main/          应用生命周期、任务管理、授权工具、IPC、凭据
   preload/       contextBridge 暴露类型化操作
   renderer/      分类、列表、单卡、导入、设置
   shared/        跨进程类型、校验、队列和资料分段
@@ -24,7 +25,7 @@ apps/desktop/scripts/dmg.sh   macOS 镜像制作与校验
 tests/            Electron 端到端场景
 ```
 
-主进程的 database.ts 负责迁移和装配，reviews.ts 与 scheduler.ts 管理正式学习，agent.ts 注册只读工具并接收对话函数。学习调度可以脱离网络和 Electron 运行。共享类型不依赖 UI、数据库驱动或模型 SDK。
+主进程的 database.ts 负责迁移和装配，reviews.ts 与 scheduler.ts 管理正式学习，agent-tasks.ts 驱动整份资料的分段任务和单卡批改。agent-tools.ts 在宿主校验并执行工具，provider.ts 负责凭据和网络请求。详见 [Agent 任务协议](agent.md)与[迁移路线](agent-migration.md)。学习调度可以脱离网络和 Electron 运行。共享类型不依赖 UI、数据库驱动或模型 SDK。
 
 ## 2. 进程与接口
 
@@ -33,11 +34,14 @@ flowchart LR
   UI[React 界面] --> Bridge[Preload 类型化接口]
   Bridge --> Main[主进程应用服务]
   Main --> Learning[学习与调度]
-  Main --> AI[Agent 与批改工作流]
+  Main --> Task[主进程任务管理器]
+  Task --> AI[TypeScript 运行时]
+  Task --> Library[资料与卡片服务]
   Main --> Speech[语音转写]
   AI --> Tools[授权工具]
-  Tools --> Library[资料与卡片服务]
-  AI --> Model[用户配置的模型]
+  Tools --> Library
+  AI --> Provider[主进程模型适配器]
+  Provider --> Model[用户配置的模型]
   Library --> DB[(SQLite)]
   Learning --> DB
 ```
@@ -48,10 +52,11 @@ flowchart LR
 | --- | --- | --- |
 | library / list | 返回所有分类及卡片摘要 | 界面按分类和时间筛选，无背面 |
 | answer / preview | 卡片 ID 与版本 → 背面或带调度候选的预览 | preview 只接受到期卡和新卡 |
-| grade | 卡片版本和最终文本 → 反馈 | 请求前后校验版本，切卡时取消 |
+| runTask / answer.grade | 卡片版本和最终文本 → 反馈 | 请求前后校验版本，切卡时取消 |
 | library / rate | 预览 ID、评级和可选批改 → 更新后的摘要 | 事务内去重和校验 |
 | library / practice | 练习 ID、卡片版本和可选批改 → 更新后的摘要 | 只写练习日志 |
-| generate / stopGeneration | 文档、分段、要求、任务令牌 → 草稿批次 | 逐段返回，取消后忽略迟到结果 |
+| runTask / cards.generate | 文档、分类与要求 → 进度和终态 | 从首个未完成段继续，桌面端用 batch 读取草稿 |
+| cancelTask | 本次调用的任务 ID | 只取消匹配任务，忽略迟到结果 |
 | library / accept | 文档 ID、勾选及编辑后的草稿 → 更新后的摘要 | 同一草稿只入库一次 |
 
 区分权限拒绝、离线、模型返回格式错误、数据版本冲突和取消。失败时保留用户输入，展示可执行的恢复操作。

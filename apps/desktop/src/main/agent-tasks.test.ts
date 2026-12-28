@@ -89,3 +89,18 @@ test('批改后再次校验卡片版本，拒绝过期反馈', async () => {
   expect(await pending).toMatchObject({ type: 'failed', code: 'state' })
   expect(content).toHaveBeenCalledTimes(2)
 })
+
+test('只取消指定的制卡任务，同期批改可完成，重试使用新 ID', async () => {
+  const { tasks, saved, updates } = fixture(async payload => 'tools' in payload ? cards : feedback)
+  const first = job()
+  const second = answer()
+  const pending = tasks.run(first)
+  const grading = tasks.run(second)
+  tasks.cancel(first.taskId)
+  expect(await pending).toMatchObject({ type: 'cancelled', taskId: first.taskId })
+  expect(await grading).toMatchObject({ type: 'completed', taskId: second.taskId, method: 'answer.grade' })
+  expect(saved).toHaveLength(0)
+  expect(updates.map(event => event.type)).toEqual(['started', 'started'])
+  expect(await tasks.run(job())).toMatchObject({ type: 'completed' })
+  expect(saved).toHaveLength(2)
+})
