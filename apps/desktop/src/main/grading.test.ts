@@ -6,7 +6,8 @@ vi.mock('node:fs', () => ({
   readFileSync: () => JSON.stringify({ base: 'http://localhost:8080/v1', model: 'test' })
 }))
 
-import { grade, parseFeedback } from './grading'
+import { grade, parseFeedback } from '../agent/runtime'
+import { chat } from './provider'
 
 test('超时提供可恢复的提示', async () => {
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort())
@@ -15,7 +16,7 @@ test('超时提供可恢复的提示', async () => {
     throw new Error('Unexpected request')
   })
   try {
-    await expect(grade('正面', '背面', '回答', new AbortController().signal)).rejects.toThrow('超时')
+    await expect(grade({ version: 1, front: '正面', back: '背面', response: '回答' }, chat, new AbortController().signal)).rejects.toThrow('超时')
   } finally {
     timeout.mockRestore()
     vi.unstubAllGlobals()

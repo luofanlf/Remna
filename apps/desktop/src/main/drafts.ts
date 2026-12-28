@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { Generated } from './agent'
+import type { Generated } from '../agent/runtime'
 import type { Batch, Draft, Selection } from '../shared/document'
 
 export const draftSchema = `

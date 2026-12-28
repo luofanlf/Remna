@@ -1,9 +1,9 @@
 import { backupDialog } from './backup-dialog'
-import { generate } from './agent'
+import { generate, grade } from '../agent/runtime'
+import { sectionTools } from './agent-tools'
 
 import { chat, transcribe } from './provider'
 import { z } from 'zod'
-import { grade } from './grading'
 import { probe, save, service, settings } from './provider'
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { actionSchema, reference } from '../shared/library'
@@ -42,7 +42,7 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     const controller = new AbortController()
     grading = controller
     try {
-      const feedback = await grade(front, back, response, controller.signal)
+      const feedback = await grade({ version: 1, front, back, response }, chat, controller.signal)
       controller.signal.throwIfAborted()
       library.content(card)
       return feedback
@@ -100,8 +100,8 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     job = { token, controller }
     try {
       const cards = await generate({
-        library: snapshot, section: part, preferred: deck?.name ?? '', instruction
-      }, chat, controller.signal)
+        version: 1, section: part, preferred: deck?.name ?? '', instruction
+      }, chat, sectionTools(part, snapshot), controller.signal)
       controller.signal.throwIfAborted()
       library.drafts.save(documentId, section, cards.map(card => ({
         ...card, category: deck?.name ?? card.category
