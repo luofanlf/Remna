@@ -1,48 +1,16 @@
+import type { z } from 'zod'
 import { TaskError } from './error'
-import { z } from 'zod'
-import { feedbackSchema, type Feedback } from '../shared/ai'
-import type { Section } from '../shared/document'
+import { generateInput, gradeInput, validateCards, validateFeedback,
+  type AgentRuntime, type Complete, type Reply, type ToolAccess } from './contract'
 
-const draft = z.object({
-  front: z.string().trim().min(1).max(4000),
-  back: z.string().trim().min(1).max(20000),
-  category: z.string().trim().min(1).max(60),
-  quote: z.string().trim().min(1).max(500)
-})
-const output = z.object({ cards: z.array(draft).max(20) })
-export type Generated = z.infer<typeof draft>
+export type { Complete, Generated } from './contract'
 
-const generateInput = z.strictObject({
-  version: z.literal(1), preferred: z.string().max(60), instruction: z.string().max(500),
-  section: z.strictObject({ text: z.string().min(1).max(3800), location: z.string().max(100) })
-})
-const gradeInput = z.strictObject({
-  version: z.literal(1), front: z.string().min(1).max(4000), back: z.string().min(1).max(20000),
-  response: z.string().trim().min(1).max(20000)
-})
-
-interface Reply {
-  content?: string | null
-  tool_calls?: { id: string; function: { name: string; arguments: string } }[]
-}
-export type Complete = (payload: object, signal: AbortSignal) => Promise<Reply>
-
-export interface ToolAccess {
-  definitions: object[]
-  execute: (name: string, args: string) => unknown
-}
-
-function parseCards(content: string | null | undefined, section: Section) {
-  let parsed
+function decode(content: string | null | undefined) {
   try {
-    parsed = output.parse(JSON.parse(content ?? ''))
+    return JSON.parse(content ?? '')
   } catch {
-    throw new TaskError('制卡结果格式错误，请重试')
+    return undefined
   }
-  if (parsed.cards.some(card => !section.text.includes(card.quote))) {
-    throw new TaskError('有卡片引用了原文中不存在的内容，请重试')
-  }
-  return parsed.cards
 }
 
 const system = `为技术面试生成双面卡片，每张只考一个知识点，答案清晰完整。
@@ -74,7 +42,7 @@ export async function generate(input: z.input<typeof generateInput>, complete: C
     }
     signal.throwIfAborted()
     const calls = response.tool_calls
-    if (!calls?.length) return parseCards(response.content, task.section)
+    if (!calls?.length) return validateCards(decode(response.content)?.cards, task.section)
     if (calls.length > 6) throw new TaskError('工具调用过多')
     messages.push({ ...response, role: 'assistant' })
     for (const call of calls) {
@@ -92,16 +60,8 @@ covered、missing、errors 分别是命中要点、遗漏要点、事实错误�
 feedback 为一句简短中文反馈。suggestedRating 核心正确时用 good，关键错误或遗漏用 again，
 无法从参考答案判断时用 null。不要推测用户回忆难度。`
 
-export function parseFeedback(content: string | null | undefined): Feedback {
-  try {
-    const parsed = feedbackSchema.parse(JSON.parse(content ?? ''))
-    if (parsed.verdict === 'uncertain') parsed.suggestedRating = null
-    if (parsed.verdict === 'incorrect') parsed.suggestedRating = 'again'
-    if (parsed.verdict === 'correct') parsed.suggestedRating = 'good'
-    return parsed
-  } catch {
-    throw new TaskError('批改格式异常，请重试或直接查看背面自评')
-  }
+export function parseFeedback(content: string | null | undefined) {
+  return validateFeedback(decode(content))
 }
 
 export async function grade(input: z.input<typeof gradeInput>, complete: Complete, signal: AbortSignal) {
@@ -114,3 +74,5 @@ export async function grade(input: z.input<typeof gradeInput>, complete: Complet
   signal.throwIfAborted()
   return parseFeedback(message.content)
 }
+
+export const typescriptRuntime = { generate, grade } satisfies AgentRuntime

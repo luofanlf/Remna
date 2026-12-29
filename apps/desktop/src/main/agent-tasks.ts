@@ -1,5 +1,7 @@
 import { TaskError } from '../agent/error'
-import { generate, grade, type Complete, type Generated } from '../agent/runtime'
+import { typescriptRuntime } from '../agent/runtime'
+import { generateInput, gradeInput, validateCards, validateFeedback,
+  type AgentRuntime, type Complete, type Generated } from '../agent/contract'
 import { taskSchema, type Task, type TaskResult, type TaskUpdate } from '../shared/tasks'
 import type { Library, Reference } from '../shared/library'
 import type { Source } from '../shared/document'
@@ -16,7 +18,8 @@ interface Host {
   }
 }
 
-export function createAgentTasks(host: Host, complete: Complete, notify: (update: TaskUpdate) => void) {
+export function createAgentTasks(host: Host, complete: Complete, notify: (update: TaskUpdate) => void,
+  runtime: AgentRuntime = typescriptRuntime) {
   const active = new Map<Task['method'], { taskId: string; controller: AbortController }>()
 
   function current(card: Reference) {
@@ -44,10 +47,11 @@ export function createAgentTasks(host: Host, complete: Complete, notify: (update
       notify({ ...identity, type: 'started', method })
       if (task.method === 'answer.grade') {
         const { front, back } = current(task.card)
-        const feedback = await grade({ version, front, back, response: task.response }, complete, signal)
+        const input = gradeInput.parse({ version, front, back, response: task.response })
+        const result = await runtime.grade(input, complete, signal, taskId)
         signal.throwIfAborted()
         current(task.card)
-        return { ...identity, type: 'completed', method: task.method, feedback }
+        return { ...identity, type: 'completed', method: task.method, feedback: validateFeedback(result) }
       }
 
       const { documentId, preferred, instruction } = task
@@ -59,10 +63,10 @@ export function createAgentTasks(host: Host, complete: Complete, notify: (update
       for (let index = start; index < sections.length; index++) {
         signal.throwIfAborted()
         const section = sections[index]
-        const cards = await generate({ version, section, instruction, preferred: deck?.name ?? '' },
-          complete, sectionTools(section, library), signal)
+        const input = generateInput.parse({ version, section, instruction, preferred: deck?.name ?? '' })
+        const result = await runtime.generate(input, complete, sectionTools(section, library), signal, taskId)
         signal.throwIfAborted()
-        host.drafts.save(documentId, index, cards.map(card => ({
+        host.drafts.save(documentId, index, validateCards(result, section).map(card => ({
           ...card, category: deck?.name ?? card.category
         })))
         notify({ ...identity, type: 'progress', method: task.method, completed: index + 1, total: sections.length })
