@@ -8,9 +8,9 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "postinstall": "electron-builder install-app-deps",
-    "pack": "electron-vite build && electron-builder --mac --dir",
+    "pack": "electron-vite build && sh scripts/sidecar.sh && electron-builder --mac --dir --arm64",
     "test": "vitest run",
-    "dmg": "electron-vite build && electron-builder --mac --dir --arm64 && sh scripts/dmg.sh"
+    "dmg": "pnpm run pack && sh scripts/dmg.sh"
   },
   "dependencies": {
     "better-sqlite3": "^12.6.2",
@@ -53,6 +53,12 @@
       },
       "hardenedRuntime": false
     },
-    "electronDist": "node_modules/electron/dist"
+    "electronDist": "node_modules/electron/dist",
+    "extraResources": [
+      {
+        "from": "../agent/dist/remna-agent",
+        "to": "remna-agent"
+      }
+    ]
   }
 }

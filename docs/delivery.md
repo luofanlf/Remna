@@ -131,3 +131,8 @@
 ## 2F · 双端开发回放
 
 使用同一份合成输入和模型回复，比对请求、反馈、进度、空结果、有效草稿和无效引文失败终态。类型检查、生产构建、24 项 Vitest 和 2 项 Python 标准库测试通过。分别设置 typescript 和 python 运行仓库已有的 4 个 Electron 场景，两轮均通过，包括浏览、加练、备份恢复、语音模拟和正式评级。开发验证未使用真实服务、麦克风或钥匙串，独立 QA 另行进行。
+
+## 2G · Apple Silicon 安装包
+
+- 使用 Homebrew Python 3.13.7、PyInstaller 6.16.0 的 arm64 目录模式，electron-builder 将独立解释器放在 Contents/Resources/remna-agent。打包应用的模型场景通过。DMG 约 141.4 MiB，较此前本机镜像增加约 9.1 MiB。hdiutil 校验和临时签名深度验证通过。
+- 只读挂载后复制到名称含空格的临时目录，卸载再运行。强制 Python 的 4 项 Electron 场景通过，核对实际子进程路径和退出。安装副本在空环境、工作目录 / 下从启动至首次批改反向请求单次约 36 ms，空闲 RSS 约 21.9 MiB。此测量不包含模型请求耗时。未做 Developer ID 签名与公证。

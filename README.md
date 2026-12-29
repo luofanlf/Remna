@@ -35,7 +35,7 @@ pnpm e2e
 
 ## 本机安装与打包
 
-在 Apple Silicon Mac 上执行 `pnpm dmg`。从 `apps/desktop/release/Remna-0.1.0-arm64.dmg` 中将 Remna 拖到「应用程序」。应用使用本机临时签名，未做 Developer ID 签名和 Apple 公证，仅用于自测。构建会覆盖相同版本的镜像。
+在 Apple Silicon Mac 上执行 `pnpm dmg`。构建脚本使用 /opt/homebrew/bin/python3（实测 3.13.7），也可用 REMNA_BUILD_PYTHON 指定 arm64 Python 3.13 的绝对路径。首次构建会在 apps/agent/dist/venv 下安装[固定版本的打包工具](apps/agent/requirements-build.txt)，需要联网。安装副本已包含解释器。从 `apps/desktop/release/Remna-0.1.0-arm64.dmg` 中将 Remna 拖到「应用程序」。应用使用本机临时签名，未做 Developer ID 签名和 Apple 公证，仅用于自测。构建会覆盖相同版本的镜像。
 
 可指定从 DMG 复制出的应用来做回归，以下命令假设已拖入「应用程序」。测试使用临时资料库、模拟钥匙串、本机 HTTP 服务和合成音轨。
 

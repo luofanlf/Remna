@@ -1,3 +1,5 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { test, expect, _electron as electron } from '@playwright/test'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -90,6 +92,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
     for (const fresh of [true, false]) {
       const args = [...(binary ? [] : [desktop]), '--user-data-dir=' + folder, '--use-mock-keychain']
       const app = await electron.launch({ executablePath, args })
+      let agentPid: string | undefined
       try {
         const page = await app.firstWindow()
         if (realTime) await app.evaluate(({ BrowserWindow }) => {
@@ -207,6 +210,17 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await input.fill('快照')
           await button('提交批改').click()
           await expect(page.getByText('AI 建议 · 良好')).toBeVisible()
+          if (binary && process.platform === 'darwin') {
+            const child = spawnSync('/usr/bin/pgrep', ['-P', String(app.process().pid), '-x', 'remna-agent'],
+              { encoding: 'utf8' })
+            if (process.env.REMNA_AGENT_RUNTIME === 'python' || process.env.REMNA_AGENT_RUNTIME === 'python-grade') {
+              expect(child.status).toBe(0)
+              agentPid = child.stdout.trim()
+              expect(agentPid).toMatch(/^\d+$/)
+              const path = execFileSync('/bin/ps', ['-p', agentPid, '-o', 'comm='], { encoding: 'utf8' }).trim()
+              expect(realpathSync(path)).toBe(realpathSync(resolve(binary, '../../Resources/remna-agent/remna-agent')))
+            } else expect(child.status).toBe(1)
+          }
           expect(requests.at(-1)).toEqual({ front: 'RDB', back: '数据快照', response: '快照' })
           await page.getByRole('button', { name: /^困难/ }).click()
           await expect(button('今日复习 0')).toBeVisible()
@@ -303,6 +317,9 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
         }
       } finally {
         await app.close()
+        if (agentPid) {
+          expect(spawnSync('/bin/ps', ['-p', agentPid, '-o', 'pid=']).status).toBe(1)
+        }
       }
     }
   } finally {

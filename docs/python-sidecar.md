@@ -67,7 +67,7 @@ React → preload → Electron 主进程
 
 ### 2G · 验证 Apple Silicon 安装包
 
-计划用 PyInstaller 目录模式构建 arm64 产物，由 electron-builder 随应用分发，放在 ASAR 外的固定目录，先签嵌套可执行文件再签应用。先验证打包后的应用，再生成 DMG，从镜像复制到独立目录并卸载镜像后测试。
+使用 PyInstaller 目录模式构建 arm64 产物，由 electron-builder 随应用分发，放在 ASAR 外的固定目录，先签嵌套可执行文件再签应用。先验证打包后的应用，再生成 DMG，从镜像复制到独立目录并卸载镜像后测试。
 
 **通过条件**　无需系统 Python、开发虚拟环境、项目目录或网络下载依赖即可握手。验证含空格路径、进程实际来源、签名、退出和重开。记录安装包增量、首次任务启动耗时与空闲内存。临时签名与 Developer ID 公证分开记录。
 
