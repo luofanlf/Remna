@@ -2,6 +2,8 @@
 
 [Python Agent](../apps/agent/agent.py) 负责制卡、批改、提示词和工具循环。桌面调用方式见 [Agent 协议](agent.md)。
 
+**后续提案**　[Learning Agent 开发版](learning-agent.md)计划先拆分 Python 内置技能和执行循环，再逐步增加面试方法。面试会话由主进程保存，一次出题或整理对应一次短任务。新增方法必须先协商能力，不能通过现有方法夹带项目材料。下文仅记录已实现的协议。
+
 ## Sidecar 在 Remna 里做什么
 
 Sidecar 是 Electron 在本机启动和管理的辅助进程。首次制卡或批改时，Electron 启动一个 `remna-agent`，后续任务复用，退出应用时一并结束。只浏览卡片或使用自评模式复习、加练时无需启动 Python。安装包携带解释器和依赖，用户无需另装 Python。

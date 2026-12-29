@@ -2,6 +2,8 @@
 
 以[产品验收场景](product.md)为交付依据。下文按 0.1.0 实际代码记录。桌面依赖见 pnpm-lock.yaml，Python 打包工具见 apps/agent/requirements-build.txt。
 
+**后续提案**　[项目面试制卡](learning-agent-product.md)计划由主进程管理只读项目来源、发送授权、问答与待审草稿。Python 继续按任务运行。确认后复用普通卡与正式复习路径。[开发版第 4–7 节](learning-agent.md)列出新增边界、迁移和备份策略，下文的数据表和权限仍为现状。
+
 ## 1. 工程结构
 
 | 层 | 技术选择 | 职责 |
