@@ -27,6 +27,8 @@
 
 8H `task.start` 受理 `answer.grade` 或 `cards.generate`，同类替换、异类并行。`task.event` 的 `seq` 从 1 开始。桌面忽略重复通知，发现跳号或收到终态时查询 `task.status`。批改反馈仅随完成状态回传。保留当前实例最近 64 个终态，重启即清空。`task.cancel` 撤销提交资格后中断执行。恢复备份会清掉旧反馈，保留本次取消的回执。Steering 在 8K 开放。
 
+8I 桌面演练使用显式临时目录。断线只允许一次重启，通过 `study.receipt` 和 `draft.receipt` 对账，原写入不会自动重发。超帧草稿选择沿用一次性中转。
+
 ### 建议接口
 
 | 方向 | 方法示例 | 输入与约束 |

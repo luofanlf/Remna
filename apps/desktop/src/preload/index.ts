@@ -1,8 +1,17 @@
 import type { TaskUpdate } from '../shared/tasks'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { LibraryAction, Reference } from '../shared/library'
+import type { BackendState, LibraryAction, Reference } from '../shared/library'
 
 contextBridge.exposeInMainWorld('remna', {
+  v2: process.argv.includes('--remna-rehearsal'),
+  onBackendState(callback) {
+    const listener = (_event: IpcRendererEvent, state: BackendState) => callback(state)
+    ipcRenderer.on('backend:state', listener)
+    return () => { ipcRenderer.removeListener('backend:state', listener) }
+  },
+  practiceQueue: deckId => ipcRenderer.invoke('practiceQueue', deckId),
+  importDocument: (title, bytes, format, expectedId) =>
+    ipcRenderer.invoke('importDocument', title, bytes, format, expectedId),
   backup: restore => ipcRenderer.invoke('backup', restore),
   batch: id => ipcRenderer.invoke('batch', id),
   async runTask(task, onUpdate) {
@@ -21,7 +30,9 @@ contextBridge.exposeInMainWorld('remna', {
   addDocument: input => ipcRenderer.invoke('addDocument', input),
   document: id => ipcRenderer.invoke('document', id),
   documents: () => ipcRenderer.invoke('documents'),
-  transcribe: bytes => ipcRenderer.invoke('transcribe', bytes),
+  transcribe: (bytes, requestId) => requestId === undefined
+    ? ipcRenderer.invoke('transcribe', bytes) : ipcRenderer.invoke('transcribe', bytes, requestId),
+  cancelTranscription: requestId => ipcRenderer.invoke('cancelTranscription', requestId),
   settings: kind => ipcRenderer.invoke('settings', kind),
   configure: (kind, update) => ipcRenderer.invoke('configure', kind, update),
   probe: update => ipcRenderer.invoke('probe', update),

@@ -9,6 +9,16 @@ export interface Source {
   sections: Section[]
 }
 
+export type DocumentFormat = 'txt' | 'md' | 'markdown' | 'pdf'
+export interface DocumentImport {
+  id: string
+  title: string
+  existing: boolean
+  total: number
+  requiresConfirmation: boolean
+  sample: Section[]
+}
+
 export function splitText(value: string, page?: number): Section[] {
   const text = value.trim().replaceAll('\r\n', '\n')
   if (!text) return []

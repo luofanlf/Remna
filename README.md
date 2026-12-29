@@ -2,7 +2,7 @@
 
 Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。用户导入自己的笔记，确认 AI 生成的卡片，用语音或文字回忆答案，再根据批改反馈选择下次复习时间。
 
-**M8 已在隔离目录完成 8B–8H，桌面应用仍运行 M7。** M8 将把 Electron 收窄为薄客户端，由随应用启动的 Python 本地后端统一管理卡库、FSRS、资料、备份、模型和 Agent。先在隔离库演练，再一次性交接正式库。下文开发命令和使用说明对应当前实现。已验证结果见[交付记录](docs/delivery.md)。
+**M8 已在隔离目录完成 8B–8I，桌面应用仍运行 M7。** M8 将把 Electron 收窄为薄客户端，由随应用启动的 Python 本地后端统一管理卡库、FSRS、资料、备份、模型和 Agent。先在隔离库演练，再一次性交接正式库。下文开发命令和使用说明对应当前实现。已验证结果见[交付记录](docs/delivery.md)。
 
 ## 开发文档
 
@@ -43,6 +43,7 @@ pnpm test
 pnpm test:migration
 pnpm build
 pnpm e2e
+REMNA_REHEARSAL=1 pnpm e2e
 ```
 
 `pnpm test:migration` 用 Electron 内置的 Node 加载实际的 SQLite 驱动，在临时目录回放[迁移基线](docs/delivery.md)。不启动窗口，不读取日常卡库，不连接真实模型。固定样例仅供比较，测试不会改写它们。

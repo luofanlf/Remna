@@ -155,7 +155,7 @@ export function openRpcTransport(command: Command, rpcError: (code: number) => E
   }
 
   return {
-    credentials, request, stop, get stopped() { return stopped },
+    credentials, request, stop, closed, get stopped() { return stopped },
     observeTasks(listener: TaskObserver) {
       if (stopped || observer) throw unavailable()
       observer = listener

@@ -1,3 +1,4 @@
+from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
@@ -24,6 +25,24 @@ class ScheduleTest(unittest.TestCase):
             self.assertEqual(actual, turn["options"])
             selected = actual[turn["selected"] - 1]
             previous = parse_state(json.dumps(selected["state"]), selected["dueAt"])
+
+    def test_frozen_sequences(self):
+        # Captured from the desktop scheduler before its removal. Each digest covers
+        # 16 consecutive rounds including every candidate state, clock and selection.
+        hashes = json.loads((FIXTURES / "fsrs-sequences.json").read_text())
+        self.assertEqual(len(hashes), 64)
+        for seed, digest in enumerate(hashes, 1):
+            now, previous, index = 1797379170000 + seed, None, seed
+            trace = []
+            for turn in range(16):
+                options = candidates(previous, now)
+                index = (index * 16807) % 2147483647
+                selected = options[index % 4]
+                trace.append(dict(now=now, all=options, pick=index % 4, turn=turn))
+                now = selected["dueAt"] + (0, 120000, 86400000, 864000000)[turn % 4]
+                previous = parse_state(json.dumps(selected["state"]), selected["dueAt"])
+            data = json.dumps(trace, sort_keys=True, separators=(",", ":")).encode()
+            self.assertEqual(sha256(data).hexdigest(), digest, seed)
 
     def test_against_locked_desktop_engine(self):
         # The reference implementation is used only during migration checks.

@@ -21,7 +21,9 @@ W = (0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001,
 
 def rounded(x):
     # JS Math.round breaks half ties toward positive infinity.
-    return floor(x * 100000000 + 0.5) / 100000000
+    value = floor(x * 100000000 + 0.5) / 100000000
+    # JSON.stringify emits whole numbers without a trailing .0.
+    return int(value) if value.is_integer() else value
 
 
 FACTOR = rounded(exp(-log(0.9) / W[20]) - 1)

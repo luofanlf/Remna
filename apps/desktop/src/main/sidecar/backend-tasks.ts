@@ -13,7 +13,9 @@ const progress = z.strictObject({
 }).refine(value => value.completed <= value.total)
 const cancelled = z.strictObject({ ...identity, type: z.literal('cancelled') })
 const failed = z.strictObject({
-  ...identity, type: z.literal('failed'), code: z.enum(['model', 'state', 'internal'])
+  ...identity, type: z.literal('failed'), code: z.enum(['model', 'state', 'internal']),
+  reason: z.enum(['invalid', 'network', 'timeout', 'http']).optional(),
+  httpStatus: z.int().min(100).max(599).optional()
 })
 const completed = z.strictObject({ ...identity, type: z.literal('completed') })
 const notification = z.union([started, progress, cancelled, failed, completed])
@@ -28,6 +30,15 @@ const messages = {
   state: '任务状态已变化，请重新打开后重试',
   model: '模型服务不可用，请检查设置或稍后重试',
   internal: '任务失败，请重新打开后重试'
+}
+function failure(state: z.infer<typeof failed>) {
+  if (state.code === 'model') {
+    if (state.reason === 'http' && state.httpStatus) return '模型服务返回 HTTP ' + state.httpStatus
+    if (state.reason === 'invalid') return '模型响应格式异常，请重试'
+    if (state.reason === 'network') return '无法连接模型服务'
+    if (state.reason === 'timeout') return '服务响应超时'
+  }
+  return messages[state.code]
 }
 
 export function backendTasks(instanceId: string, request: Request) {
@@ -82,7 +93,7 @@ export function backendTasks(instanceId: string, request: Request) {
           case 'cancelled':
             return finish({ ...id, type: 'cancelled' })
           case 'failed':
-            return finish({ ...id, type: 'failed', code: state.code, message: messages[state.code] })
+            return finish({ ...id, type: 'failed', code: state.code, message: failure(state) })
           case 'completed':
             return finish(state.kind === 'answer.grade'
               ? { ...id, type: 'completed', method: state.kind, feedback: state.feedback }

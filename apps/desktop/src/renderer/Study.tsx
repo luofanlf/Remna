@@ -38,11 +38,21 @@ export function Study({ cards, selected, edit }: Props) {
   const [grading, setGrading] = useState(false)
   const suggested = result?.feedback.suggestedRating
   const settingsOpen = useView(state => state.settingsOpen)
+  const backend = useView(state => state.backend)
+  useEffect(() => {
+    if (backend !== 'ready' && preview && !busy) {
+      setPreview(undefined)
+      setBack('')
+      setTurning(false)
+      setResult(undefined)
+      setError('复习预览已失效，连接恢复后请重新翻面')
+    }
+  }, [backend, preview, busy])
   useEffect(() => {
     if (setup) prompt.current?.showModal()
   }, [setup])
   useEffect(() => {
-    if (settingsOpen) return
+    if (settingsOpen || backend !== 'ready') return
     let current = true
     const enabled = (kind: Kind) => window.remna.settings(kind).then(value => !!value.base).catch(() => false)
     void Promise.all([enabled('speech'), enabled('text')]).then(([voice, text]) => {
@@ -52,15 +62,15 @@ export function Study({ cards, selected, edit }: Props) {
       }
     })
     return () => { current = false }
-  }, [settingsOpen])
+  }, [settingsOpen, backend])
   const active = useRef<string | null>(null)
   function cancelGrade() {
-    if (active.current) void window.remna.cancelTask(active.current)
+    if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
     active.current = null
     setGrading(false)
   }
   useEffect(() => () => {
-    if (active.current) void window.remna.cancelTask(active.current)
+    if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
     active.current = null
   }, [])
   const [error, setError] = useState('')
@@ -151,8 +161,9 @@ export function Study({ cards, selected, edit }: Props) {
   }
 
   const locked = grading || recording || opening
+  const unavailable = backend !== 'ready'
   function flip() {
-    if (locked || turning) return
+    if (locked || turning || unavailable) return
     setResult(undefined)
     void open(false)
   }
@@ -178,15 +189,15 @@ export function Study({ cards, selected, edit }: Props) {
       {practice ? <small>自由加练 · 保留原复习时间</small> :
         <div className="toolbar">
           <small>{today ? '今日复习' : '浏览卡片'}</small>
-          <button className="quiet" aria-label="编辑卡片" title="编辑卡片" disabled={turning || opening}
+          <button className="quiet" aria-label="编辑卡片" title="编辑卡片" disabled={turning || opening || unavailable}
             onClick={() => open(true)}><Pencil /></button>
         </div>}
     </div>
     <article className="flash">
-      {(!back || turning) && <PageTurn disabled={locked} turning={turning} reveal={flip} finish={() => setTurning(false)}>
+      {(!back || turning) && <PageTurn disabled={locked || unavailable} turning={turning} reveal={flip} finish={() => setTurning(false)}>
         {heading(false)}
         <div className="question"><h1>{card.front}</h1></div>
-        <button disabled={locked} className="outline-btn" onClick={flip}>查看背面</button>
+        <button disabled={locked || unavailable} className="outline-btn" onClick={flip}>查看背面</button>
       </PageTurn>}
       {back && heading(true)}
       {back && <div className="card-back">
@@ -212,11 +223,11 @@ export function Study({ cards, selected, edit }: Props) {
           rows={3} placeholder="试着用自己的话回答…" onChange={event => setResponse(event.target.value)} />
         {response.length > 20000 && <p role="alert">请将回答缩短到 20000 字以内</p>}
         <div className="row">
-          {speech && !settingsOpen ? <VoiceInput disabled={grading || opening} setBusy={setRecording}
+          {speech && !settingsOpen ? <VoiceInput disabled={grading || opening || unavailable} setBusy={setRecording}
             append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
             : <button disabled={!ready || grading || opening} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
           {grading ? <button onClick={cancelGrade}>取消批改</button> :
-            <button className="primary" disabled={!ready || opening || recording || (configured && (!response.trim() || response.length > 20000))}
+            <button className="primary" disabled={unavailable || !ready || opening || recording || (configured && (!response.trim() || response.length > 20000))}
               onClick={() => configured ? void submit() : setSetup('text')}><Sparkles />AI 批改</button>}
         </div>
       </div>
@@ -248,7 +259,7 @@ export function Study({ cards, selected, edit }: Props) {
         {ratings.map((label, i) => {
           const grade = i + 1
           const choice = preview?.choices.find(item => item.grade === grade)
-          return <button key={grade} disabled={busy || turning} onClick={() => rate(grade)}
+          return <button key={grade} disabled={busy || turning || unavailable} onClick={() => rate(grade)}
             title={choice && new Date(choice.dueAt).toLocaleString()}>
             {label}
             {preview && choice && <small>{intervalLabel(choice.dueAt, preview.at)}</small>}

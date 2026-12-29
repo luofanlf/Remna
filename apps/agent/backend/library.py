@@ -114,5 +114,10 @@ class Library:
         result = {**counts, "at": at, "cards": [dict(row) for row in rows]}
         if kind == "list":
             result["decks"] = [dict(row) for row in self.db.execute(
-                "SELECT id,name,created_at AS createdAt FROM decks ORDER BY created_at,rowid")]
+                """SELECT d.id,d.name,d.created_at AS createdAt, count(c.id) AS total,
+                   count(CASE WHEN m.due_at IS NULL OR m.due_at<=? THEN c.id END) AS due,
+                   min(CASE WHEN m.due_at>? THEN m.due_at END) AS nextRefreshAt
+                   FROM decks d LEFT JOIN cards c ON c.deck_id=d.id
+                   LEFT JOIN memory_states m ON m.card_id=c.id
+                   GROUP BY d.rowid ORDER BY d.created_at,d.rowid""", (at, at))]
         return result

@@ -13,7 +13,7 @@ from .credentials import NativeChannel, Settings
 from .operations import Operations
 from .backup import Backup, unique_object
 from .store import Store
-from .documents import Documents
+from .documents import Documents, consume
 from .drafts import Drafts
 from .library import Library
 from .reviews import Reviews
@@ -74,6 +74,7 @@ class Backend:
         self.methods.update({"document.import": documents.import_source, "document.list": documents.list,
                              "document.get": documents.get, "draft.list": drafts.list,
                              "draft.accept": drafts.accept, "card.citation": drafts.citation})
+        self.methods.update({"draft.receipt": drafts.receipt, "study.receipt": self.reviews.receipt})
         self.methods.update(self.operations.methods())
         self.tasks = Tasks(self.store.db, drafts, self.operations.settings, self.instance, self.notify)
         self.methods.update(self.tasks.methods())
@@ -89,6 +90,9 @@ class Backend:
             raise Failure(-32601, "Method not found")
         if method == "backup.restore":
             check(not self.documents.importing)
+        if method == "draft.accept" and set(params) == {"token"}:
+            raw = consume(self.root, params["token"])
+            params = json.loads(raw.decode(), object_pairs_hook=unique_object, parse_constant=invalid_number)
         result = self.methods[method](params)
         if asyncio.iscoroutine(result):
             result = await result

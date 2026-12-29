@@ -24,7 +24,8 @@ test('M7 桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回
   const { card } = baseline.grade
   const { documentId } = baseline.generate
   const endpoint = { base: 'https://example.invalid/v1', model: 'test' }
-  const calls: { [K in keyof Client]: Parameters<Client[K]> } = {
+  type Original = keyof typeof baseline.channels
+  const calls: { [K in Original]: Parameters<Client[K]> } = {
     backup: [false], batch: [documentId], runTask: [generate], cancelTask: [generate.taskId],
     citation: [card.id], addDocument: [{ title: '笔记', sections: [{ location: '第 1 段起', text: 'RDB' }] }],
     document: [documentId], documents: [], transcribe: [new Uint8Array([1, 2])],
@@ -33,8 +34,9 @@ test('M7 桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回
   }
   expect(contextBridge.exposeInMainWorld).toHaveBeenCalledTimes(1)
   expect(name).toBe('remna')
-  expect(Object.keys(client).sort()).toEqual(Object.keys(baseline.channels).sort())
-  for (const method of Object.keys(calls) as (keyof Client)[]) {
+  expect(Object.keys(client).sort()).toEqual([...Object.keys(baseline.channels), 'v2', 'onBackendState',
+    'practiceQueue', 'importDocument', 'cancelTranscription'].sort())
+  for (const method of Object.keys(calls) as Original[]) {
     const args = calls[method]
     const reply = { method }
     invoke.mockResolvedValueOnce(reply)
@@ -44,6 +46,22 @@ test('M7 桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回
     expect(invoke).toHaveBeenLastCalledWith(baseline.channels[method], ...args)
   }
   expect(invoke).toHaveBeenCalledTimes(Object.keys(calls).length)
+})
+
+test('演练接口仅暴露固定调用，断线通知可解除订阅', async () => {
+  const state = vi.fn()
+  const off = client.onBackendState(state)
+  ipcRenderer.emit('backend:state', {}, 'restarting')
+  off()
+  ipcRenderer.emit('backend:state', {}, 'offline')
+  expect(state.mock.calls).toEqual([['restarting']])
+  const bytes = new Uint8Array([1])
+  await client.practiceQueue(null)
+  await client.importDocument('资料', bytes, 'txt')
+  await client.transcribe(bytes, grade.taskId)
+  await client.cancelTranscription(grade.taskId)
+  expect(invoke.mock.calls).toEqual([['practiceQueue', null], ['importDocument', '资料', bytes, 'txt', undefined],
+    ['transcribe', bytes, grade.taskId], ['cancelTranscription', grade.taskId]])
 })
 
 test('M7 并发制卡和批改按版本及任务编号隔离，取消后只释放对应订阅', async () => {

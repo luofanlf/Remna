@@ -55,15 +55,31 @@ class Reviews:
         return {"attempt": attempt, "at": at, "back": row["back"],
                 "choices": [{"grade": o["grade"], "dueAt": o["dueAt"]} for o in options]}
 
+    def receipt(self, p):
+        kind = p.get("kind")
+        require(kind in ("review", "practice"))
+        fields(p, "kind attempt grade" + (" id revision" if kind == "practice" else ""), "result")
+        attempt = identifier(p["attempt"])
+        grade = integer(p["grade"], 1, 4)
+        result = grading(p)
+        if kind == "review":
+            row = self.db.execute("SELECT grade,grading FROM review_logs WHERE attempt_id=?", (attempt,)).fetchone()
+            if row:
+                check(row["grade"] == grade and json.loads(row["grading"] or "null") == result)
+        else:
+            ref = reference(p)
+            row = self.db.execute("SELECT * FROM practice_logs WHERE attempt_id=?", (attempt,)).fetchone()
+            if row:
+                check((row["card_id"], row["card_revision"]) == ref
+                      and json.loads(row["grading"] or "null") == {**(result or {}), "grade": grade})
+        return {"committed": bool(row)}
+
     def confirm(self, p):
         fields(p, "attempt grade", "result")
         attempt, grade = identifier(p["attempt"]), integer(p["grade"], 1, 4)
         result = grading(p)
         with transaction(self.db):
-            log = self.db.execute("SELECT grade,grading FROM review_logs WHERE attempt_id=?",
-                                  (attempt,)).fetchone()
-            if log:
-                check(log["grade"] == grade and json.loads(log["grading"] or "null") == result)
+            if self.receipt(dict(p, kind="review"))["committed"]:
                 return {"replayed": True}
             check(attempt in self.pending)
             at, ref, version, options = self.pending[attempt]
@@ -89,10 +105,7 @@ class Reviews:
         ref, attempt = reference(p), identifier(p["attempt"])
         result = {**(grading(p) or {}), "grade": integer(p["grade"], 1, 4)}
         with transaction(self.db):
-            row = self.db.execute("SELECT * FROM practice_logs WHERE attempt_id=?", (attempt,)).fetchone()
-            if row:
-                check((row["card_id"], row["card_revision"]) == ref
-                      and json.loads(row["grading"] or "null") == result)
+            if self.receipt(dict(p, kind="practice"))["committed"]:
                 return {"replayed": True}
             check(self.db.execute("SELECT 1 FROM cards WHERE id=? AND revision=?", ref).fetchone())
             self.db.execute("INSERT INTO practice_logs VALUES (?,?,?,?,?)",

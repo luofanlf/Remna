@@ -1,7 +1,10 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
+import time
+from contextlib import closing
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -108,6 +111,57 @@ class BackendTest(unittest.TestCase):
         self.call("review.confirm", **action)
         self.assertTrue(self.call("review.confirm", **action)["replayed"])
         self.assertEqual(self.call("library.list")["cards"][0]["dueAt"], preview["choices"][1]["dueAt"])
+
+    def test_confirmed_write_survives_lost_reply(self):
+        self.connect()
+        deck = self.call("deck.create", name="test")
+        card = self.call("card.create", deckId=deck["id"], front="q", back="a")
+        attempt = self.call("review.preview", **card)["attempt"]
+        params = dict(attempt=attempt, grade=3)
+        self.assertFalse(self.call("study.receipt", kind="review", **params)["committed"])
+        request = dict(jsonrpc="2.0", id="lost", method="review.confirm",
+                       params=dict(instanceId=self.instance, **params))
+        self.child.stdin.write(json.dumps(request).encode() + b"\n")
+        self.child.stdin.flush()
+        # Observe the durable commit from a separate reader without consuming the acknowledgement.
+        file = self.directory / "migration-v2" / "remna.sqlite"
+        with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as reader:
+            deadline = time.monotonic() + 3
+            while not reader.execute("SELECT count(*) FROM review_logs").fetchone()[0]:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.01)
+        self.child.kill()
+        self.finish()
+        self.child = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, cwd="/")
+        self.connect()
+        self.assertTrue(self.call("study.receipt", kind="review", **params)["committed"])
+        self.reject("study.receipt", kind="review", attempt=attempt, grade=4)
+        self.assertEqual(self.call("storage.snapshot")["counts"]["review_logs"], 1)
+        practice = dict(**card, attempt=str(uuid4()), grade=1)
+        self.call("practice.record", **practice)
+        self.assertTrue(self.call("study.receipt", kind="practice", **practice)["committed"])
+        self.assertEqual(self.call("library.list")["decks"][0]["due"], 0)
+
+    def test_selected_draft_receipt(self):
+        from backend.backup import write
+        from test_storage import FIXTURES
+        self.connect()
+        root = self.directory / "migration-v2"
+        data = json.loads((FIXTURES / "remna-1.json").read_text())
+        write(root / "library.remna", data)
+        self.call("backup.restore", confirm=True)
+        doc = data["documents"][0]["id"]
+        drafts = self.call("draft.list", documentId=doc)["cards"]
+        cards = [{k: row[k] for k in ("id", "category", "front", "back")} for row in drafts]
+        params = dict(documentId=doc, ids=[card["id"] for card in cards])
+        self.assertFalse(self.call("draft.receipt", **params)["committed"])
+        token = str(uuid4())
+        file = root / (token + ".upload")
+        file.write_text(json.dumps(dict(documentId=doc, cards=cards)))
+        self.assertEqual(self.call("draft.accept", token=token)["added"], len(cards))
+        self.assertTrue(self.call("draft.receipt", **params)["committed"])
+        self.assertFalse(file.exists())
 
     def test_document_upload(self):
         self.connect()

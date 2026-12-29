@@ -17,9 +17,10 @@ MAX_REPLY = 4 * 1024 * 1024
 
 
 class ModelError(Failure):
-    def __init__(self, status=None):
+    def __init__(self, status=None, reason="invalid"):
         super().__init__(-32011, "Model request failed")
         self.status = status
+        self.reason = "http" if status else reason
 
 
 def decode(value):
@@ -84,7 +85,9 @@ async def request(url, key, content_type, body):
         return await asyncio.wait_for(asyncio.to_thread(call.post, url, key, content_type, body), TIMEOUT)
     except (asyncio.TimeoutError, socket.timeout):
         raise Failure(-32012, "Model timeout") from None
-    except (OSError, ValueError, http.client.HTTPException):
+    except (OSError, http.client.HTTPException):
+        raise ModelError(reason="network") from None
+    except ValueError:
         raise ModelError() from None
     finally:
         call.abort()

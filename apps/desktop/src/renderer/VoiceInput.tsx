@@ -14,6 +14,13 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
   const [seconds, setSeconds] = useState(0)
   const current = useRef<MediaRecorder | null>(null)
   const generation = useRef(0)
+  const request = useRef<string | null>(null)
+
+  function stopTranscription() {
+    const id = request.current
+    request.current = null
+    if (id && window.remna.v2) void window.remna.cancelTranscription(id).catch(() => {})
+  }
 
   function release() {
     const recorder = current.current
@@ -25,6 +32,7 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
 
   useEffect(() => () => {
     generation.current++
+    stopTranscription()
     release()
     setBusy(false)
   }, [setBusy])
@@ -41,6 +49,7 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
 
   function cancel() {
     generation.current++
+    stopTranscription()
     release()
     setBusy(false)
     setPhase('idle')
@@ -76,12 +85,16 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
         try {
           const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer())
           if (generation.current !== id) return
-          const text = await window.remna.transcribe(bytes)
+          request.current = crypto.randomUUID()
+          const text = await window.remna.transcribe(bytes, request.current)
           if (generation.current === id) append(text)
         } catch {
           if (generation.current === id) setError('转写失败，请检查语音设置，或继续输入文字')
         } finally {
-          if (generation.current === id) cancel()
+          if (generation.current === id) {
+            request.current = null
+            cancel()
+          }
         }
       }
       recorder.start()
@@ -103,6 +116,7 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
         <small>{seconds} 秒</small>
       </>}
       {phase === 'transcribing' && <small>正在转写…</small>}
+      {phase === 'transcribing' && window.remna.v2 && <button onClick={cancel}>取消转写</button>}
       {(phase === 'requesting' || phase === 'recording') && <button onClick={cancel}>取消录音</button>}
     </div>
     {error && <small role="alert">{error}</small>}

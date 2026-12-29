@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Draft, Source } from '../shared/document'
+import type { Batch, Draft, Source } from '../shared/document'
 import { change, navigate, useView } from './store'
 
 interface Row extends Draft { selected: boolean }
 
 export function DraftList({ source, service, close }: { source: Source; service: string; close: () => void }) {
-  const { library, deckId } = useView()
+  const { library, deckId, backend } = useView()
   const [rows, setRows] = useState<Row[]>([])
   const [completed, setCompleted] = useState(0)
   const [preferred, setPreferred] = useState(deckId ?? '')
@@ -18,14 +18,27 @@ export function DraftList({ source, service, close }: { source: Source; service:
   const total = source.sections.length
   const selected = rows.filter(row => row.selected)
 
+  function merge(batch: Batch) {
+    setRows(previous => {
+      const edits = new Map(previous.map(row => [row.id, row]))
+      return batch.cards.map(card => edits.get(card.id) ?? { ...card, selected: !card.duplicate })
+    })
+    setCompleted(batch.completed)
+    setReady(true)
+  }
+
   useEffect(() => {
+    if (backend !== 'ready') return
+    let current = true
     void window.remna.batch(source.id).then(batch => {
-      setRows(batch.cards.map(card => ({ ...card, selected: !card.duplicate })))
-      setCompleted(batch.completed)
-      setReady(true)
-    }).catch(() => setError('无法读取草稿'))
+      if (current && !run.current) merge(batch)
+    }).catch(() => { if (current) setError('无法读取草稿') })
+    return () => { current = false }
+  }, [source.id, backend])
+
+  useEffect(() => {
     return () => {
-      if (run.current) void window.remna.cancelTask(run.current)
+      if (run.current) void window.remna.cancelTask(run.current).catch(() => {})
       run.current = null
     }
   }, [source.id])
@@ -42,11 +55,7 @@ export function DraftList({ source, service, close }: { source: Source; service:
       const batch = await window.remna.batch(source.id)
       if (run.current !== taskId || batch.completed < latest) return
       latest = batch.completed
-      setRows(previous => {
-        const edits = new Map(previous.map(row => [row.id, row]))
-        return batch.cards.map(card => edits.get(card.id) ?? { ...card, selected: !card.duplicate })
-      })
-      setCompleted(batch.completed)
+      merge(batch)
     }
 
     try {
@@ -62,7 +71,10 @@ export function DraftList({ source, service, close }: { source: Source; service:
       await refresh()
       if (result.type === 'failed') setError(result.message)
     } catch {
-      if (run.current === taskId) setError('制卡失败，请重新打开资料后重试')
+      if (run.current === taskId) {
+        await refresh().catch(() => {})
+        setError('制卡中断，已保留当前修改，请核对进度后重试')
+      }
     } finally {
       if (run.current === taskId) {
         setRunning(false)
@@ -103,8 +115,8 @@ export function DraftList({ source, service, close }: { source: Source; service:
         : '资料已保存在本机。配置文本模型后即可生成卡片。'}</small>
       {!service ? <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
         : running ? <button onClick={() => {
-          if (run.current) void window.remna.cancelTask(run.current)
-        }}>停止生成</button> : <button className="primary" disabled={saving} onClick={generate}>
+          if (run.current) void window.remna.cancelTask(run.current).catch(() => setError('停止失败，请核对最新进度'))
+        }}>停止生成</button> : <button className="primary" disabled={saving || backend !== 'ready'} onClick={generate}>
         {completed ? '继续生成' : '生成卡片'}
       </button>}
     </>}
@@ -122,7 +134,7 @@ export function DraftList({ source, service, close }: { source: Source; service:
           <small>{source.sections[row.section].location}　{row.quote}</small>
         </section>)}
       </div>
-      <button className="primary" disabled={saving || running || !selected.length} onClick={accept}>
+      <button className="primary" disabled={saving || running || !selected.length || backend !== 'ready'} onClick={accept}>
         确认入库 {selected.length} 张
       </button>
     </>}

@@ -62,8 +62,7 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
       return value
     }
 
-    async function importDocument(title: string, data: Uint8Array, format: 'txt' | 'md' | 'markdown' | 'pdf',
-      expectedId?: string) {
+    async function upload(method: 'document.import' | 'draft.accept', data: Uint8Array, params: object) {
       if (!(data instanceof Uint8Array) || !data.byteLength || data.byteLength > 50_000_000) {
         throw new TaskError('文件为空或超出大小限制')
       }
@@ -72,8 +71,19 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
       const handle = await open(file, 'wx', 0o600)
       try {
         try { await handle.writeFile(data) } finally { await handle.close() }
-        return await request('document.import', { title, token, format, expectedId }, 60_000)
+        return await request(method, { ...params, token }, 60_000)
       } finally { await rm(file, { force: true }) }
+    }
+
+    function importDocument(title: string, data: Uint8Array, format: 'txt' | 'md' | 'markdown' | 'pdf',
+      expectedId?: string) {
+      return upload('document.import', data, { title, format, expectedId })
+    }
+
+    function acceptDrafts(params: Record<string, unknown>) {
+      const data = Buffer.from(JSON.stringify(params))
+      return data.length > maxFrame - 512
+        ? upload('draft.accept', data, {}) : request('draft.accept', params, 60_000)
     }
 
     const probes = new Map<string, string>()
@@ -121,7 +131,8 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
       configure: async (kind: Kind, update: Update) => settings.parse(await change(kind, update)),
       probe: async (update: Update, requestId: string = randomUUID()) =>
         z.string().parse(await change('text', update, requestId)),
-      transcribe, cancel, importDocument,
+      transcribe, cancel, importDocument, acceptDrafts,
+      closed: rpc.closed, get stopped() { return rpc.stopped },
       health: () => request('health'),
       close: () => closing ??= rpc.close({ instanceId })
     }
@@ -131,3 +142,4 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
     throw error
   }
 }
+export type Backend = Awaited<ReturnType<typeof startBackend>>

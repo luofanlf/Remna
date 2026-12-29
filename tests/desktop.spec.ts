@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { test, expect, _electron as electron } from '@playwright/test'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { makeDue, profile, rehearsal } from './profile'
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 
@@ -88,6 +89,7 @@ test('窗口隔离、分类管理、卡片编辑、重启和跨分类迁移', as
           await expect(page.getByRole('status')).toContainText('相同内容')
           await button('返回资料列表').click()
           await file.setInputFiles({ name: 'lecture.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf, 'base64') })
+          if (rehearsal) await button('确认导入 PDF').click()
           await page.locator('summary').click()
           await expect(page.getByText('第 1 页')).toBeVisible()
           await expect(page.locator('.source')).toContainText('Redis')
@@ -203,7 +205,7 @@ test('正式复习按预览写入一次，冲突、写入失败与跨日到期',
     await page.getByRole('button', { name: /^良好/ }).click()
     await expect(button('今日复习 1')).toBeVisible()
     await expect(page.locator('.flash h1')).toHaveText(first === '日志' ? '快照' : '日志')
-    const db = new DatabaseSync(join(folder, 'remna.sqlite'))
+    const db = new DatabaseSync(join(profile(folder), 'remna.sqlite'))
     try {
       const count = () => db.prepare('SELECT COUNT(*) AS n FROM review_logs').get()?.n
       expect(count()).toBe(1)
@@ -278,6 +280,7 @@ test('正式复习按预览写入一次，冲突、写入失败与跨日到期',
       expect(db.prepare('SELECT count(*) AS n FROM practice_logs').get()?.n).toBe(0)
       expect(snapshot()).toEqual(before)
       await button('今日复习 0').click()
+      if (rehearsal) makeDue(folder, 86400000)
       await page.clock.install()
       await page.clock.fastForward(86400000)
       await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -293,7 +296,8 @@ test('正式复习按预览写入一次，冲突、写入失败与跨日到期',
 
 test('从 v1 卡库升级，离线自评后重启保留下一次到期时间', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'remna-upgrade-'))
-  const file = join(folder, 'remna.sqlite')
+  await mkdir(profile(folder), { recursive: true })
+  const file = join(profile(folder), 'remna.sqlite')
   try {
     // Freeze the original on-disk shape independently of the running app's migrations.
     const old = new DatabaseSync(file)

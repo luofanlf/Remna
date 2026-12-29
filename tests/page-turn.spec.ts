@@ -28,6 +28,9 @@ test('书角轻拖回弹，拖动翻面后手动评级，减少动态效果时�
     await button('今日复习 2').click()
     const corner = button('翻开书角')
     await expect(corner).toBeEnabled()
+    // Wait for service status to finish laying out the card before taking pointer coordinates.
+    await expect(page.getByText('语音与批改尚未配置', { exact: false })).toBeVisible()
+    await corner.hover()
     await shot('rest')
     const box = (await corner.boundingBox())!
     const x = box.x + 34, y = box.y + 34

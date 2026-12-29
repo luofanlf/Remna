@@ -148,9 +148,14 @@ class Tasks:
         except asyncio.CancelledError:
             self.finish(task, "cancelled")
         except asyncio.TimeoutError:
-            self.finish(task, "failed", code="model")
+            self.finish(task, "failed", code="model", reason="timeout")
+        except provider.ModelError as exc:
+            detail = {"httpStatus": exc.status} if exc.status else {}
+            self.finish(task, "failed", code="model", reason=exc.reason, **detail)
         except Failure as exc:
-            self.finish(task, "failed", code="state" if exc.code == -32004 else "model")
+            detail = {-32602: "invalid", -32012: "timeout"}.get(exc.code)
+            self.finish(task, "failed", code="state" if exc.code == -32004 else "model",
+                        **({"reason": detail} if detail else {}))
         except Exception:
             self.finish(task, "failed", code="internal")
 

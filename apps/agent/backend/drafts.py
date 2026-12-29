@@ -57,6 +57,16 @@ class Drafts:
             LIMIT ? OFFSET ?""", (key, *page(p, 20)))
         return {"completed": self.completed(key), "total": total, "cards": [dict(row) for row in rows]}
 
+    def receipt(self, p):
+        fields(p, "documentId ids")
+        key = document_id(p["documentId"])
+        require(isinstance(p["ids"], list) and 0 < len(p["ids"]) <= 40000)
+        ids = {identifier(item) for item in p["ids"]}
+        require(len(ids) == len(p["ids"]))
+        accepted = self.db.execute("SELECT id FROM drafts WHERE document_id=? AND accepted_id IS NOT NULL",
+                                   (key,))
+        return {"committed": ids.issubset(row[0] for row in accepted)}
+
     def accept(self, p):
         fields(p, "documentId cards")
         key = document_id(p["documentId"])
