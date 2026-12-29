@@ -104,7 +104,52 @@ textarea { resize: vertical; min-height: 64px; }
 .question h1 { font-size: clamp(20px, 2.4vw, 26px); text-align: center; }
 .flash :is(h1, h2, p) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .flash p { line-height: 1.85; margin: 6px 0 16px; }
-.flash > button { align-self: center; }
+.flash { position: relative; }
+.study:not(.revealed) .flash { padding: 0; overflow: clip; }
+.page-turn {
+  --fold-edge: light-dark(#acafb7, #17171a);
+  --fold-mid: light-dark(#e4e5ea, #3b3b41);
+  --fold-light: light-dark(#fff, #505057);
+  --fold-shade: light-dark(#eff0f3, #313136);
+  --fold-shadow: light-dark(#24293542, #0009);
+  display: flex;
+  flex: 1 0 auto;
+  position: relative;
+  min-width: 0;
+}
+.page-face {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  padding: 18px 26px;
+  background: var(--paper);
+}
+.sheet-content { display: flex; flex-direction: column; flex: 1; }
+.sheet-content > button { align-self: center; }
+.study:not(.revealed) .flash > [role=alert] { margin: 0 18px 12px; }
+.page-fold { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.page-corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  height: 44px;
+  touch-action: none;
+  cursor: grab;
+}
+.page-corner:enabled:hover { background: transparent; }
+.page-corner:active { cursor: grabbing; }
+.page-corner:focus-visible { outline-offset: -4px; }
+.study.turning .flash { overflow: clip; }
+.turning .page-turn { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.turning .schedule { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .revealed:not(.turning) .schedule { animation: show-ratings 145ms ease-out; }
+}
+@keyframes show-ratings {
+  from { opacity: 0; transform: translateY(5px); }
+}
 .revealed { display: flex; flex-direction: column; height: 100%; }
 .revealed .flash { min-height: 0; height: calc-size(auto, max(size, 308px)); overflow-y: auto; }
 .revealed .flash > .row { flex: none; min-height: 32px; }
@@ -151,7 +196,8 @@ input[type=checkbox] { width: 16px; height: 16px; }
 .answer-box .primary { padding: 9px 16px; }
 @media (max-height: 650px) {
   .content:has(.study) { padding-block: 12px; }
-  .study:not(.revealed) .flash { margin-top: 7px; min-height: clamp(176px, 38vh, 238px); padding: 12px 18px; }
+  .study:not(.revealed) .flash { margin-top: 7px; min-height: clamp(176px, 38vh, 238px); }
+  .page-face { padding: 12px 18px; }
   .question { padding: 12px 0; }
   .answer-box { margin-top: 10px; padding: 10px 13px; }
   .answer-box textarea { height: 62px; min-height: 0; margin-bottom: 5px; }

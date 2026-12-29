@@ -198,6 +198,7 @@ test('正式复习按预览写入一次，冲突、写入失败与跨日到期',
     await expect(button('回到正面')).toHaveCount(0)
     await expect(button('上一张')).toHaveCount(0)
     await expect(button('下一张')).toHaveCount(0)
+    await expect(page.locator('.ratings')).toBeVisible()
     await page.screenshot({ path: 'test-results/review.png' })
     await page.getByRole('button', { name: /^良好/ }).click()
     await expect(button('今日复习 1')).toBeVisible()

@@ -1,4 +1,5 @@
 import type { Citation } from '../shared/document'
+import { PageTurn } from './PageTurn'
 import { VoiceInput } from './VoiceInput'
 import type { Grading, Kind } from '../shared/ai'
 import { useEffect, useRef, useState } from 'react'
@@ -25,6 +26,8 @@ export function Study({ cards, selected, edit }: Props) {
   const [busy, setBusy] = useState(false)
   const [citation, setCitation] = useState<Citation | null>(null)
   const [back, setBack] = useState('')
+  const [turning, setTurning] = useState(false)
+  const [opening, setOpening] = useState(false)
   const [setup, setSetup] = useState<Kind | null>(null)
   const prompt = useRef<HTMLDialogElement>(null)
   const [speech, setSpeech] = useState<boolean>()
@@ -66,22 +69,31 @@ export function Study({ cards, selected, edit }: Props) {
   const deck = useView(state => state.library.decks.find(item => item.id === card.deckId))
   const ready = configured !== undefined && speech !== undefined
 
+  function reveal(answer: string) {
+    setTurning(true)
+    setBack(answer)
+  }
+
   async function open(editing: boolean) {
+    if (opening || turning) return
+    setOpening(true)
     setError('')
     try {
       if (!editing) setCitation(await window.remna.citation(card.id))
       if (today && !editing) {
         const result = await window.remna.preview({ id: card.id, revision: card.revision })
         setPreview(result)
-        setBack(result.back)
+        reveal(result.back)
         return
       }
       const answer = await window.remna.answer({ id: card.id, revision: card.revision })
       if (useView.getState().selected !== selected) return
       if (editing) edit({ card, back: answer })
-      else setBack(answer)
+      else reveal(answer)
     } catch {
       setError('卡片已变更，请返回列表重新打开')
+    } finally {
+      setOpening(false)
     }
   }
 
@@ -112,7 +124,7 @@ export function Study({ cards, selected, edit }: Props) {
   }
 
   async function rate(grade: number) {
-    if (busy || !back || browsing) return
+    if (busy || turning || !back || browsing) return
     setBusy(true)
     setError('')
     try {
@@ -138,7 +150,27 @@ export function Study({ cards, selected, edit }: Props) {
     useView.setState({ selected: cards[next].id })
   }
 
-  return <div className={back ? 'study revealed' : 'study'}>
+  const locked = grading || recording || opening
+  function flip() {
+    if (locked || turning) return
+    setResult(undefined)
+    void open(false)
+  }
+
+  function heading(answer: boolean) {
+    return (
+      <div className="row">
+        <small className="truncate">{answer ? '参考答案' : deck?.name}</small>
+        <div className="toolbar">
+          {browsing && <button disabled={turning || cards.length === 1} aria-label="上一张" onClick={() => move(-1)}><ChevronLeft /></button>}
+          <small>{today ? `剩余 ${cards.length} 张` : `${index + 1} / ${cards.length}`}</small>
+          {browsing && <button disabled={turning || cards.length === 1} aria-label="下一张" onClick={() => move(1)}><ChevronRight /></button>}
+        </div>
+      </div>
+    )
+  }
+
+  return <div className={turning ? 'study revealed turning' : back ? 'study revealed' : 'study'}>
     <div className="row study-bar">
       <button className="quiet" onClick={() => navigate()}>
         {today ? <><List />今日清单</> : <><ArrowLeft />{practice ? '结束加练' : '返回列表'}</>}
@@ -146,19 +178,18 @@ export function Study({ cards, selected, edit }: Props) {
       {practice ? <small>自由加练 · 保留原复习时间</small> :
         <div className="toolbar">
           <small>{today ? '今日复习' : '浏览卡片'}</small>
-          <button className="quiet" aria-label="编辑卡片" title="编辑卡片" onClick={() => open(true)}><Pencil /></button>
+          <button className="quiet" aria-label="编辑卡片" title="编辑卡片" disabled={turning || opening}
+            onClick={() => open(true)}><Pencil /></button>
         </div>}
     </div>
-    <article className="flash" key={back ? 'back' : 'front'}>
-      <div className="row">
-        <small className="truncate">{back ? '参考答案' : deck?.name}</small>
-        <div className="toolbar">
-          {browsing && <button disabled={cards.length === 1} aria-label="上一张" onClick={() => move(-1)}><ChevronLeft /></button>}
-          <small>{today ? `剩余 ${cards.length} 张` : `${index + 1} / ${cards.length}`}</small>
-          {browsing && <button disabled={cards.length === 1} aria-label="下一张" onClick={() => move(1)}><ChevronRight /></button>}
-        </div>
-      </div>
-      {back ? <div className="card-back">
+    <article className="flash">
+      {(!back || turning) && <PageTurn disabled={locked} turning={turning} reveal={flip} finish={() => setTurning(false)}>
+        {heading(false)}
+        <div className="question"><h1>{card.front}</h1></div>
+        <button disabled={locked} className="outline-btn" onClick={flip}>查看背面</button>
+      </PageTurn>}
+      {back && heading(true)}
+      {back && <div className="card-back">
         <h2>{card.front}</h2>
         <p className="reference-answer">{back}</p>
         {citation && <details><summary className="quiet">原文出处 · {citation.title} · {citation.location}</summary>
@@ -172,23 +203,20 @@ export function Study({ cards, selected, edit }: Props) {
           {!!result.feedback.missing.length && <p>遗漏　{result.feedback.missing.join('、')}</p>}
           {!!result.feedback.errors.length && <p>需纠正　{result.feedback.errors.join('、')}</p>}
         </div>}
-      </div> : <>
-        <div className="question"><h1>{card.front}</h1></div>
-        <button disabled={grading || recording} className="outline-btn" onClick={() => { setResult(undefined); void open(false) }}>查看背面</button>
-      </>}
+      </div>}
       {error && <p role="alert">{error}</p>}
     </article>
     {!back && <>
       <div className="answer-box">
-        <textarea aria-label="你的回答" value={response} maxLength={20000} disabled={grading || recording}
+        <textarea aria-label="你的回答" value={response} maxLength={20000} disabled={locked}
           rows={3} placeholder="试着用自己的话回答…" onChange={event => setResponse(event.target.value)} />
         {response.length > 20000 && <p role="alert">请将回答缩短到 20000 字以内</p>}
         <div className="row">
-          {speech && !settingsOpen ? <VoiceInput disabled={grading} setBusy={setRecording}
+          {speech && !settingsOpen ? <VoiceInput disabled={grading || opening} setBusy={setRecording}
             append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
-            : <button disabled={!ready || grading} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
+            : <button disabled={!ready || grading || opening} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
           {grading ? <button onClick={cancelGrade}>取消批改</button> :
-            <button className="primary" disabled={!ready || recording || (configured && (!response.trim() || response.length > 20000))}
+            <button className="primary" disabled={!ready || opening || recording || (configured && (!response.trim() || response.length > 20000))}
               onClick={() => configured ? void submit() : setSetup('text')}><Sparkles />AI 批改</button>}
         </div>
       </div>
@@ -220,7 +248,7 @@ export function Study({ cards, selected, edit }: Props) {
         {ratings.map((label, i) => {
           const grade = i + 1
           const choice = preview?.choices.find(item => item.grade === grade)
-          return <button key={grade} disabled={busy} onClick={() => rate(grade)}
+          return <button key={grade} disabled={busy || turning} onClick={() => rate(grade)}
             title={choice && new Date(choice.dueAt).toLocaleString()}>
             {label}
             {preview && choice && <small>{intervalLabel(choice.dueAt, preview.at)}</small>}
