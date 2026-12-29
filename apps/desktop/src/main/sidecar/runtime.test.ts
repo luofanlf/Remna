@@ -64,3 +64,33 @@ test('Python 制卡回传工具结果，宿主限制工具、轮数与降级', a
     await agent.close()
   }
 })
+
+test('并行批改先完成，只中断指定制卡请求，忽略迟到结果', async () => {
+  const agent = createRuntime('python', command)
+  const controller = new AbortController()
+  const input = generateInput.parse(samples.generate.input)
+  let started!: (signal: AbortSignal) => void
+  const active = new Promise<AbortSignal>(resolve => { started = resolve })
+  let release!: () => void
+  const blocked = new Promise<void>(resolve => { release = resolve })
+  try {
+    const pending = agent.runtime.generate(input, async (_, signal) => {
+      started(signal)
+      await blocked
+      return { content: JSON.stringify(samples.generate.replies[0]) }
+    }, sectionTools(input.section, { decks: [], cards: [] }), controller.signal, crypto.randomUUID())
+    const signal = await active
+    const grade = () => agent.runtime.grade(gradeInput.parse(samples.grade.input),
+      async () => ({ content: JSON.stringify(samples.grade.replies[0]) }),
+      new AbortController().signal, crypto.randomUUID())
+    expect(await grade()).toEqual(samples.grade.replies[0])
+    controller.abort()
+    expect(signal.aborted).toBe(true)
+    await expect(pending).rejects.toThrow()
+    release()
+    expect(await grade()).toEqual(samples.grade.replies[0])
+  } finally {
+    release()
+    await agent.close()
+  }
+})

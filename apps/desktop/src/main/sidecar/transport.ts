@@ -29,6 +29,8 @@ interface Pending {
   callId?: string
   taskId?: string
   controller: AbortController
+  reverseIds: Set<string>
+  responding: boolean
 }
 
 function connect(command: Command) {
@@ -49,7 +51,7 @@ function connect(command: Command) {
     if (child.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }
   function send(fields: object) {
-    if (stopped) return
+    if (stopped || child.stdin.writableEnded) return
     const line = JSON.stringify({ jsonrpc: '2.0', ...fields })
     if (Buffer.byteLength(line) > maxFrame) return stop()
     child.stdin.write(line + '\n')
@@ -65,14 +67,18 @@ function connect(command: Command) {
         send({ id, error: { code: -32601, message: 'Unavailable' } })
         return
       }
+      if (rpc.responding || rpc.reverseIds.has(id)) return rpc.finish(unavailable())
+      rpc.responding = true
+      rpc.reverseIds.add(id)
       const signal = rpc.controller.signal
       void rpc.reverse(message.method, params, signal).then(result => {
+        rpc.responding = false
         if (!signal.aborted) send({ id, result })
       }).catch(error => rpc.finish(error))
       return
     }
     const rpc = pending.get(id)
-    if ('error' in message) rpc?.finish(unavailable())
+    if (rpc?.responding || 'error' in message) rpc?.finish(unavailable())
     else rpc?.finish(undefined, message.result)
   }
 
@@ -120,7 +126,8 @@ function connect(command: Command) {
           reject(error)
         } else resolve(result)
       }
-      pending.set(id, { finish, controller, callId, taskId: call?.taskId, reverse: call?.reverse })
+      pending.set(id, { finish, controller, callId, responding: false, reverseIds: new Set(),
+        taskId: call?.taskId, reverse: call?.reverse })
       call?.signal.addEventListener('abort', cancel, { once: true })
       send({ id, method, params: call ? { ...params, taskId: call.taskId, callId } : params })
     })
@@ -153,15 +160,22 @@ export function createSidecar(command: Command) {
   let connection: ReturnType<typeof connect> | undefined
   let closing = false
   return {
-    async start() {
+    async start(signal?: AbortSignal) {
+      signal?.throwIfAborted()
       if (closing) throw unavailable()
       if (!connection || connection.stopped) connection = connect(command)
       const current = connection
-      const methods = await current.ready
+      // A cancelled caller must not cancel another caller's handshake.
+      const methods = signal ? await new Promise<string[]>((resolve, reject) => {
+        const cancel = () => reject(signal.reason)
+        signal.addEventListener('abort', cancel, { once: true })
+        current.ready.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+      }) : await current.ready
       if (closing || current.stopped) throw unavailable()
       return { methods, request: current.request }
     },
     async close() {
+      if (closing) return
       closing = true
       await connection?.close()
     }

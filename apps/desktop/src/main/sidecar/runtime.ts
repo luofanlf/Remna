@@ -15,7 +15,7 @@ const initialRequest = z.strictObject({ messages: firstMessages })
 export function createRuntime(mode: string | undefined, command: ReturnType<typeof agentCommand>) {
   const client = createSidecar(command)
   const grade: AgentRuntime['grade'] = async (input, complete, signal, taskId) => {
-    const session = await client.start()
+    const session = await client.start(signal)
     if (!session.methods.includes('answer.grade')) throw new TaskError('Python 助手不支持批改', 'state')
     let requested = false
     let received = false
@@ -36,17 +36,16 @@ export function createRuntime(mode: string | undefined, command: ReturnType<type
     return result
   }
   const generate: AgentRuntime['generate'] = async (input, complete, access, signal, taskId) => {
-    const session = await client.start()
+    const session = await client.start(signal)
     if (!session.methods.includes('section.generate')) throw new TaskError('Python 助手不支持制卡', 'state')
     const history: object[] = []
     let calls: NonNullable<Reply['tool_calls']> = []
     let round = 0
-    let waiting = false
     let done = false
     const result = await session.request('section.generate', { input }, 285_000, {
       taskId, signal,
       async reverse(method, params, abort) {
-        if (waiting || done) throw new TaskError('制卡请求次序无效')
+        if (done) throw new TaskError('制卡请求次序无效')
         if (method === 'tool.call') {
           const { id } = z.strictObject({ id: z.string() }).parse(params)
           const call = calls.shift()
@@ -64,10 +63,8 @@ export function createRuntime(mode: string | undefined, command: ReturnType<type
         } else if (!isDeepStrictEqual(params, { messages: history })) {
           throw new TaskError('制卡上下文不匹配')
         }
-        waiting = true
         const reply = await completeRound(complete, [...history], access.definitions, round++, abort)
         abort.throwIfAborted()
-        waiting = false
         calls = [...(reply.tool_calls ?? [])]
         done = !calls.length
         if (!done) history.push({ ...reply, role: 'assistant' })

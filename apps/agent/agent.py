@@ -46,7 +46,8 @@ def grade(task):
                 {"role": "user", "content": encode(answer)}]
     reply = yield "model.complete", {"messages": messages}
     feedback = decode(reply)
-    if isinstance(feedback, dict) and feedback.get("verdict") == "uncertain" and "suggestedRating" in feedback:
+    if (isinstance(feedback, dict) and feedback.get("verdict") == "uncertain"
+            and feedback.get("suggestedRating") in ("good", "again")):
         feedback["suggestedRating"] = None
     return feedback
 
@@ -76,6 +77,24 @@ def generate(task):
 
 
 METHODS = {"answer.grade": grade, "section.generate": generate}
+
+
+def valid_input(method, task):
+    def text(value, limit, minimum=0):
+        return (isinstance(value, str)
+                and minimum <= len(value.encode("utf-16-le", "surrogatepass")) // 2 <= limit)
+
+    if not isinstance(task, dict) or type(task.get("version")) is not int or task["version"] != VERSION:
+        return False
+    if method == "answer.grade":
+        return (set(task) == {"version", "front", "back", "response"}
+                and text(task["front"], 4000, 1) and text(task["back"], 20000, 1)
+                and text(task["response"], 20000, 1) and bool(task["response"].strip()))
+    section = task.get("section")
+    return (set(task) == {"version", "section", "preferred", "instruction"}
+            and text(task["preferred"], 60) and text(task["instruction"], 500)
+            and isinstance(section, dict) and set(section) == {"text", "location"}
+            and text(section["text"], 3800, 1) and text(section["location"], 100))
 
 
 def serve():
@@ -131,7 +150,7 @@ def serve():
         elif ready and method in METHODS:
             if (not isinstance(params, dict) or set(params) != {"input", "taskId", "callId"}
                     or not all(isinstance(params[k], str) for k in ("taskId", "callId"))
-                    or not isinstance(params["input"], dict) or params["input"].get("version") != VERSION):
+                    or not valid_input(method, params["input"])):
                 error(request_id, -32602)
                 continue
             task = params.pop("input")
