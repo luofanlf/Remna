@@ -16,7 +16,7 @@ export class BackendRpcError extends Error {
 }
 
 // M8 rehearsal only. The caller owns the isolated directory and the process lifetime.
-export async function startBackend(command: ReturnType<typeof agentCommand>, dataDir: string, timeoutMs = 5000) {
+export async function startBackend(command: ReturnType<typeof agentCommand>, dataDir: string, timeoutMs = 20000) {
   if (!isAbsolute(dataDir)) throw new TaskError('需要绝对数据目录', 'state')
   const rpc = openRpcTransport({
     file: command.file, args: [...command.args, '--backend-v2', '--data-dir', dataDir]

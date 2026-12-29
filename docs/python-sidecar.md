@@ -19,6 +19,8 @@
 
 8D 已开放 `library.list`、`deck.create/rename/delete`、`card.create/edit/delete/answer`、`review.queue`、`practice.queue`。非空分类通过 `deck.delete` 的 `moveTo` 事务迁移，编辑与读取背面须带 `id` 和 `revision`。列表及正式队列支持分类筛选和 `offset/limit`，返回后端时间、计数及下一到期时间。
 
+8E `review.preview` 返回冻结时间、背面和四档候选。`review.confirm` 接受 `attempt`、`grade` 和可选 `result`，`practice.record` 还需要卡片引用。重复确认返回 `replayed`，相同尝试的冲突内容被拒绝。恢复后未提交的预览作废。
+
 ### 建议接口
 
 | 方向 | 方法示例 | 输入与约束 |

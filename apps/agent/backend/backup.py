@@ -6,6 +6,7 @@ import json
 from .errors import require
 from .store import atomic_file, regular, TABLES, transaction, verify
 from .schema import MIGRATIONS
+from .scheduler import MODEL, parse_state
 
 LIMIT = 256 * 1024 * 1024
 
@@ -71,9 +72,9 @@ def replace(db, data):
         for section in sections:
             require(isinstance(section, dict) and isinstance(section.get("text"), str)
                     and isinstance(section.get("location"), str))
-    for row in db.execute("SELECT state FROM memory_states"):
-        state = json.loads(row[0])
-        require(isinstance(state, dict) and isinstance(state.get("due"), str))
+    for row in db.execute("SELECT model,state,due_at FROM memory_states"):
+        require(row["model"] == MODEL)
+        parse_state(row["state"], row["due_at"])
     verify(db, len(MIGRATIONS))
 
 

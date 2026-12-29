@@ -8,5 +8,5 @@ fi
 dist/venv/bin/python -m pip install --disable-pip-version-check -r requirements-build.txt
 export PYINSTALLER_CONFIG_DIR="$PWD/dist/cache"
 dist/venv/bin/python -m PyInstaller --noconfirm --onedir --target-arch arm64 \
-  --workpath dist/work --specpath dist --distpath dist --name remna-agent agent.py
+  --workpath dist/work --specpath dist --distpath dist --add-data "$PWD/backend/ts-fsrs.LICENSE:backend" --name remna-agent agent.py
 codesign --verify --deep --strict dist/remna-agent/remna-agent

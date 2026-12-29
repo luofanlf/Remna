@@ -11,6 +11,7 @@ import uuid
 from .backup import Backup, unique_object
 from .store import Store
 from .library import Library
+from .reviews import Reviews
 from .errors import Failure, check, require
 
 MAX_FRAME = 4 * 1024 * 1024
@@ -54,6 +55,10 @@ class Backend:
         self.methods.update({"storage.snapshot": self.store.snapshot,
                              "backup.export": backup.export, "backup.restore": backup.restore})
         self.methods.update(Library(self.store.db).methods())
+        self.reviews = Reviews(self.store.db)
+        self.methods.update({"review.preview": self.reviews.preview,
+                             "review.confirm": self.reviews.confirm,
+                             "practice.record": self.reviews.practice})
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,
                 "methods": sorted(self.methods)}
@@ -64,7 +69,10 @@ class Backend:
         check(self.ready and params.pop("instanceId", None) == self.instance)
         if method not in self.methods:
             raise Failure(-32601, "Method not found")
-        return self.methods[method](params)
+        result = self.methods[method](params)
+        if method == "backup.restore":
+            self.reviews.pending.clear()
+        return result
 
     def handle(self, frame):
         request_id = None

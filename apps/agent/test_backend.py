@@ -12,6 +12,15 @@ ENTRY = Path(__file__).resolve().with_name("agent.py")
 
 
 class BackendTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Measure first launch separately. macOS may verify a freshly built bundle.
+        binary = os.environ.get("REMNA_TEST_BACKEND")
+        if binary:
+            with TemporaryDirectory() as directory:
+                subprocess.run([binary, "--backend-v2", "--data-dir", directory],
+                               input=b"", check=True, timeout=20)
+
     def setUp(self):
         folder = TemporaryDirectory(prefix="Remna v2 ")
         self.addCleanup(folder.cleanup)
@@ -80,6 +89,24 @@ class BackendTest(unittest.TestCase):
         self.call("card.delete", **new)
         self.call("deck.delete", id=b)
         self.assertEqual(self.call("practice.queue")["cards"], [])
+
+    def test_review_and_restore(self):
+        self.connect()
+        deck = self.call("deck.create", name="d")
+        card = self.call("card.create", deckId=deck["id"], front="q", back="a")
+        self.call("backup.export")
+        old = self.call("review.preview", **card)
+        self.call("backup.restore", confirm=True)
+        self.reject("review.confirm", attempt=old["attempt"], grade=2)
+        preview = self.call("review.preview", **card)
+        self.call("practice.record", **card, attempt="p", grade=1)
+        self.assertIsNone(self.call("library.list")["cards"][0]["dueAt"])
+        action = {"attempt": preview["attempt"], "grade": 2}
+        self.reject("review.confirm", **action, dueAt=1)
+        self.reject("review.confirm", **action, result={"response": "x"})
+        self.call("review.confirm", **action)
+        self.assertTrue(self.call("review.confirm", **action)["replayed"])
+        self.assertEqual(self.call("library.list")["cards"][0]["dueAt"], preview["choices"][1]["dueAt"])
 
     def test_lifecycle(self):
         self.assertIn("error", self.request("health"))
