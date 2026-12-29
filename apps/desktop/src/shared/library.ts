@@ -25,6 +25,7 @@ export interface Library {
 
 const name = z.string().trim().min(1).max(60)
 const id = z.uuid()
+const grade = z.int().min(1).max(4)
 const fields = { deckId: id, front: z.string().trim().min(1).max(4000), back: z.string().trim().min(1).max(20000) }
 export const reference = z.object({ id, revision: z.int().positive() })
 export type Reference = z.infer<typeof reference>
@@ -37,8 +38,8 @@ export const actionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('accept'), documentId: z.string().length(64), cards: z.array(z.object({
     id, front: fields.front, back: fields.back, category: name
   })).min(1) }),
-  reference.extend({ op: z.literal('practice'), attempt: id, result }),
-  z.object({ op: z.literal('rate'), attempt: id, result, grade: z.int().min(1).max(4) }),
+  reference.extend({ op: z.literal('practice'), attempt: id, result, grade }),
+  z.object({ op: z.literal('rate'), attempt: id, result, grade }),
   z.object({ op: z.literal('addCard'), ...fields }),
   reference.extend({ op: z.literal('editCard'), ...fields }),
   reference.extend({ op: z.literal('deleteCard') }),

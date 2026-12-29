@@ -2,11 +2,13 @@ import type { Citation } from '../shared/document'
 import { VoiceInput } from './VoiceInput'
 import type { Grading } from '../shared/ai'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Pencil } from 'lucide-react'
 import { intervalLabel } from '../shared/queue'
 import type { CardSummary, Preview } from '../shared/library'
 import type { EditCard } from './CardDialog'
 import { change, navigate, useView } from './store'
+
+const ratings = ['重来', '困难', '良好', '简单']
 
 interface Props {
   cards: CardSummary[]
@@ -17,6 +19,7 @@ interface Props {
 export function Study({ cards, selected, edit }: Props) {
   const practice = useView(state => state.practice)
   const today = useView(state => state.today) && !practice
+  const browsing = !today && !practice
   const [attempt] = useState(() => crypto.randomUUID())
   const [preview, setPreview] = useState<Preview>()
   const [busy, setBusy] = useState(false)
@@ -95,26 +98,21 @@ export function Study({ cards, selected, edit }: Props) {
   }
 
   async function rate(grade: number) {
-    if (!preview || busy) return
+    if (busy || !back || browsing) return
     setBusy(true)
+    setError('')
     try {
-      await change({ op: 'rate', attempt: preview.attempt, grade, result })
+      if (practice) {
+        await change({ op: 'practice', id: card.id, revision: card.revision, attempt, grade, result })
+      } else if (preview) {
+        await change({ op: 'rate', attempt: preview.attempt, grade, result })
+      }
     } catch (err) {
-      setBack('')
-      setResult(undefined)
-      setPreview(undefined)
-      setError(String(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function finishPractice() {
-    if (busy) return
-    setBusy(true)
-    try {
-      await change({ op: 'practice', id: card.id, revision: card.revision, attempt, result })
-    } catch (err) {
+      if (today) {
+        setBack('')
+        setResult(undefined)
+        setPreview(undefined)
+      }
       setError(String(err))
     } finally {
       setBusy(false)
@@ -126,7 +124,7 @@ export function Study({ cards, selected, edit }: Props) {
     useView.setState({ selected: cards[next].id })
   }
 
-  return <div className="study">
+  return <div className={back ? 'study revealed' : 'study'}>
     <div className="row">
       <button className="quiet" onClick={() => navigate()}><ArrowLeft />{practice ? '结束加练' : '返回列表'}</button>
       {practice ? <small>自由加练 · 保留原复习时间</small> :
@@ -138,17 +136,16 @@ export function Study({ cards, selected, edit }: Props) {
     </div>}
     <article className="flash">
       <div className="row">
-        <small>{back ? '背面' : '正面'}</small>
+        <small>{back ? '参考答案' : '正面'}</small>
         <div className="toolbar">
-          {!practice && <button disabled={cards.length === 1} aria-label="上一张" onClick={() => move(-1)}><ChevronLeft /></button>}
-          <small>{index + 1} / {cards.length}</small>
-          {!practice && <button disabled={cards.length === 1} aria-label="下一张" onClick={() => move(1)}><ChevronRight /></button>}
+          {browsing && <button disabled={cards.length === 1} aria-label="上一张" onClick={() => move(-1)}><ChevronLeft /></button>}
+          <small>{today ? `剩余 ${cards.length} 张` : `${index + 1} / ${cards.length}`}</small>
+          {browsing && <button disabled={cards.length === 1} aria-label="下一张" onClick={() => move(1)}><ChevronRight /></button>}
         </div>
       </div>
-      {back ? <>
+      {back ? <div className="card-back">
         <h2>{card.front}</h2>
-        <small>参考答案</small>
-        <p>{back}</p>
+        <p className="reference-answer">{back}</p>
         {citation && <details><summary className="quiet">原文出处 · {citation.title} · {citation.location}</summary>
           <p>{citation.quote}</p></details>}
         {result && <div className="feedback">
@@ -158,11 +155,7 @@ export function Study({ cards, selected, edit }: Props) {
           {!!result.feedback.missing.length && <p>遗漏　{result.feedback.missing.join('、')}</p>}
           {!!result.feedback.errors.length && <p>需纠正　{result.feedback.errors.join('、')}</p>}
         </div>}
-        {practice && <button className="primary" disabled={busy} onClick={finishPractice}>
-          {index + 1 === cards.length ? '完成加练' : '下一张'}
-        </button>}
-        <button className="quiet" onClick={() => { setBack(''); setPreview(undefined); setResult(undefined) }}><RotateCcw />回到正面</button>
-      </> : <>
+      </div> : <>
         <div className="question"><h1>{card.front}</h1></div>
         <button disabled={grading || recording} className={configured && ai ? "quiet" : "primary"} onClick={() => { setResult(undefined); void open(false) }}>查看背面</button>
       </>}
@@ -180,16 +173,20 @@ export function Study({ cards, selected, edit }: Props) {
           <button className="primary" disabled={recording || !response.trim() || response.length > 20000} onClick={submit}>提交批改</button>}
       </div>
     </div>}
-    {preview && <section className="schedule">
-      <div className="row"><small>下次复习 · FSRS</small>
+    {back && (practice || preview) && <section className="schedule">
+      <div className="row"><small>{practice ? '本次熟练度' : '下次复习 · FSRS'}</small>
         {suggested && <small>AI 建议 · {suggested === 'again' ? '重来' : '良好'}</small>}
       </div>
       <div className="ratings">
-        {preview.choices.map(({ grade, dueAt }) => <button key={grade} disabled={busy}
-          title={new Date(dueAt).toLocaleString()} onClick={() => rate(grade)}>
-          {['重来', '困难', '良好', '简单'][grade - 1]}
-          <small>{intervalLabel(dueAt, preview.at)}</small>
-        </button>)}
+        {ratings.map((label, i) => {
+          const grade = i + 1
+          const choice = preview?.choices.find(item => item.grade === grade)
+          return <button key={grade} disabled={busy} onClick={() => rate(grade)}
+            title={choice && new Date(choice.dueAt).toLocaleString()}>
+            {label}
+            {preview && choice && <small>{intervalLabel(choice.dueAt, preview.at)}</small>}
+          </button>
+        })}
       </div>
     </section>}
   </div>

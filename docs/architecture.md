@@ -75,7 +75,7 @@ flowchart LR
 | cards | deck_id、front、back、revision，修改时递增版本，来源由 drafts.accepted_id 反查 |
 | memory_states | cardId 唯一、FSRS 完整状态、dueAt、调度器及参数版本、revision；按到期时间索引 |
 | review_logs | attemptId 唯一、cardId、卡片版本、复习时间、建议与最终评级、调度前后快照 |
-| practice_logs | attemptId、cardId、练习时间与模式、可选回答和反馈；独立于正式日志 |
+| practice_logs | attemptId、cardId、练习时间、卡片版本。独立的 grading JSON 记录用户选择的 grade（1–4）和可选的 response、feedback，旧记录可能没有 grade |
 | 独立的 text-model.json 与 speech-model.json | 模型名、服务地址和加密密钥，不随学习资料备份 |
 
 正式复习也要关联当次回答和批改结果，保存用户确认的转写文本，默认清理原始录音。浏览只读。普通编辑保留记忆状态，已改为不同考点时建议新建卡。历史记录需能还原当时的答题依据，首版可随记录保存正背面快照。

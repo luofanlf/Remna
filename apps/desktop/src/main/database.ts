@@ -98,7 +98,7 @@ export function openLibrary(path: string) {
         content(action)
         sqlite.prepare(`INSERT INTO practice_logs(attempt_id,card_id,practiced_at,card_revision,grading)
           VALUES (?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING`)
-          .run(action.attempt, action.id, Date.now(), action.revision, JSON.stringify(action.result ?? null))
+          .run(action.attempt, action.id, Date.now(), action.revision, JSON.stringify({ ...action.result, grade: action.grade }))
         break
       case 'rate':
         review.confirm(action.attempt, action.grade, action.result)

@@ -82,16 +82,35 @@ textarea { resize: vertical; min-height: 64px; }
 .question { display: grid; place-items: center; flex: 1; padding: 30px 0; }
 .question h1 { font-size: clamp(20px, 2.4vw, 26px); text-align: center; }
 .flash :is(h1, h2, p) { white-space: pre-wrap; overflow-wrap: anywhere; }
-.flash h2 { margin: 16px 0; }
 .flash p { line-height: 1.85; margin: 6px 0 16px; }
 .flash > button { align-self: center; }
+.revealed { display: flex; flex-direction: column; height: 100%; }
+.revealed .flash { min-height: 0; height: calc-size(auto, max(size, 308px)); overflow-y: auto; }
+.revealed .flash > .row { flex: none; min-height: 32px; }
+.card-back {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1 0 auto;
+  padding: 18px 0 32px;
+}
+.card-back h2 { font-size: 15px; font-weight: 500; line-height: 1.6; color: var(--muted); }
+.card-back .reference-answer {
+  border-top: 1px solid var(--line);
+  margin: 14px 0 0;
+  padding-top: 16px;
+  font-size: clamp(17px, 1.8vw, 19px);
+  line-height: 1.75;
+}
+.card-back details, .card-back .feedback { margin-top: 20px; }
+.card-back .feedback p:last-child { margin-bottom: 0; }
 .quiet { color: var(--muted); }
 .toolbar { display: flex; align-items: center; gap: 5px; }
 .toolbar small { font-variant-numeric: tabular-nums; }
 button.outline-btn { border: 1px solid var(--line); background: var(--paper); }
-.schedule { margin-top: 20px; }
+.schedule { flex: none; margin-top: 20px; }
 .ratings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 9px; }
-.ratings button { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; flex-direction: column; gap: 2px; padding: 10px 2px; font-size: 14px; font-weight: 550; }
+.ratings button { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; flex-direction: column; gap: 2px; padding: 10px 2px; font-size: 14px; font-weight: 550; min-height: 52px; }
 .ratings button:hover { border-color: var(--ink); }
 .settings { justify-content: flex-start; margin-block: 10px; color: var(--muted); }
 input[type=checkbox] { width: 16px; height: 16px; }
