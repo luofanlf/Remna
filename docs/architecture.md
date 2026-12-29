@@ -10,15 +10,15 @@
 | 界面 | React、TypeScript、Tailwind CSS、原生表单控件、Zustand | 双栏布局、卡面状态、输入草稿、任务进度 |
 | 本地数据库 | SQLite、better-sqlite3、Drizzle ORM | 事务、迁移、队列查询与学习记录 |
 | 学习 | ts-fsrs | 生成四档候选状态，应用最终选择 |
-| AI | 自研 TypeScript / Python Agent、Zod、OpenAI 兼容协议 | 模型适配、工具调用、结构化结果校验 |
+| AI | 自研 Python Agent、Zod、OpenAI 兼容协议 | 模型适配、工具调用、结构化结果校验 |
 | 资料与语音 | PDF.js、文本解析、MediaRecorder、独立 STT Provider | 提取文本、保留来源、录音和转写 |
 | 工程与测试 | pnpm workspace、Vitest、Playwright | 模块边界、固定时钟回归、模拟模型响应 |
 
 ```text
 apps/agent/       Python 标准库运行时与构建依赖
 apps/desktop/src/
-  agent/         制卡与批改运行时，接收模型与工具接口
   main/          应用生命周期、任务管理、授权工具、IPC、凭据
+  main/sidecar/  子进程通信、调用授权、模型预算和结果校验
   preload/       contextBridge 暴露类型化操作
   renderer/      分类、列表、单卡、导入、设置
   shared/        跨进程类型、校验、队列和资料分段
@@ -26,7 +26,7 @@ apps/desktop/scripts/dmg.sh   macOS 镜像制作与校验
 tests/            Electron 端到端场景
 ```
 
-主进程的 database.ts 负责迁移和装配，reviews.ts 与 scheduler.ts 管理正式学习，agent-tasks.ts 驱动整份资料的分段任务和单卡批改。agent-tools.ts 在宿主校验并执行工具，provider.ts 负责凭据和网络请求。详见 [Agent 任务协议](agent.md)与[迁移路线](agent-migration.md)。学习调度可以脱离网络和 Electron 运行。共享类型不依赖 UI、数据库驱动或模型 SDK。
+主进程的 database.ts 负责迁移和装配，reviews.ts 与 scheduler.ts 管理正式学习，agent-tasks.ts 驱动整份资料的分段任务和单卡批改。agent-tools.ts 在宿主校验并执行工具，provider.ts 负责凭据和网络请求。详见 [Agent 任务协议](agent.md)与[Python 伴随进程](python-sidecar.md)。学习调度可以脱离网络和 Electron 运行。共享类型不依赖 UI、数据库驱动或模型 SDK。
 
 ## 2. 进程与接口
 
@@ -36,12 +36,13 @@ flowchart LR
   Bridge --> Main[主进程应用服务]
   Main --> Learning[学习与调度]
   Main --> Task[主进程任务管理器]
-  Task --> AI[TypeScript 或 Python 运行时]
+  Task --> Host[主进程客户端]
+  Host <-->|标准流| AI[Python Agent]
   Task --> Library[资料与卡片服务]
   Main --> Speech[语音转写]
-  AI --> Tools[授权工具]
+  Host --> Tools[授权工具]
   Tools --> Library
-  AI --> Provider[主进程模型适配器]
+  Host --> Provider[主进程模型适配器]
   Provider --> Model[用户配置的模型]
   Library --> DB[(SQLite)]
   Learning --> DB

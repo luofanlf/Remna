@@ -6,7 +6,7 @@ vi.mock('node:fs', () => ({
   readFileSync: () => JSON.stringify({ base: 'http://localhost:8080/v1', model: 'test' })
 }))
 
-import { grade, parseFeedback } from '../agent/runtime'
+import { validateFeedback } from './sidecar/contract'
 import { chat } from './provider'
 
 test('超时提供可恢复的提示', async () => {
@@ -16,7 +16,7 @@ test('超时提供可恢复的提示', async () => {
     throw new Error('Unexpected request')
   })
   try {
-    await expect(grade({ version: 1, front: '正面', back: '背面', response: '回答' }, chat, new AbortController().signal)).rejects.toThrow('超时')
+    await expect(chat({ messages: [] }, new AbortController().signal)).rejects.toThrow('超时')
   } finally {
     timeout.mockRestore()
     vi.unstubAllGlobals()
@@ -24,9 +24,9 @@ test('超时提供可恢复的提示', async () => {
 })
 
 test('证据不足时清除评级建议，缺字段时禁止入库', () => {
-  const result = parseFeedback(JSON.stringify({
+  const result = validateFeedback({
     verdict: 'uncertain', suggestedRating: 'good', covered: [], missing: [], errors: [], feedback: '请自评'
-  }))
+  })
   expect(result.suggestedRating).toBeNull()
-  expect(() => parseFeedback('{}')).toThrow('格式异常')
+  expect(() => validateFeedback({})).toThrow('格式异常')
 })

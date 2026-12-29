@@ -1,7 +1,12 @@
-import { expect, test, vi } from 'vitest'
+import { afterAll, expect, test, vi } from 'vitest'
 import { createAgentTasks } from './agent-tasks'
-import type { Complete, Generated } from '../agent/runtime'
+import type { Complete, Generated } from './sidecar/contract'
+import { createPythonAgent } from './sidecar/client'
+import { agentCommand } from './sidecar/transport'
 import type { Task, TaskUpdate } from '../shared/tasks'
+
+const agent = createPythonAgent(agentCommand(false, process.cwd()))
+afterAll(() => agent.close())
 
 const documentId = 'a'.repeat(64)
 const job = (): Task => ({
@@ -32,7 +37,7 @@ function fixture(complete: Complete) {
         saved.push(batch)
       }
     }
-  }, complete, event => updates.push(event))
+  }, complete, event => updates.push(event), agent)
   return { tasks, content, saved, updates }
 }
 

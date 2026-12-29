@@ -1,5 +1,5 @@
 import { backupDialog } from './backup-dialog'
-import { createRuntime } from './sidecar/runtime'
+import { createPythonAgent } from './sidecar/client'
 import { agentCommand } from './sidecar/transport'
 import { createAgentTasks } from './agent-tasks'
 import { chat, transcribe, probe, save, service, settings } from './provider'
@@ -26,13 +26,12 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     check(event)
     return probe(update)
   })
-  const agent = createRuntime(process.env.REMNA_AGENT_RUNTIME,
-    agentCommand(app.isPackaged, app.isPackaged ? process.resourcesPath : app.getAppPath()))
+  const agent = createPythonAgent(agentCommand(app.isPackaged, app.isPackaged ? process.resourcesPath : app.getAppPath()))
   const tasks = createAgentTasks(library, chat, update => {
     if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
       window.webContents.send('agent:update', update)
     }
-  }, agent.runtime)
+  }, agent)
   app.once('will-quit', event => {
     event.preventDefault()
     tasks.cancelAll()

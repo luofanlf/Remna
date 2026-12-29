@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { TaskError } from '../../agent/error'
+import { TaskError } from '../task-error'
 
 const maxFrame = 4 * 1024 * 1024
 const envelope = { jsonrpc: z.literal('2.0'), id: z.string().min(1).max(128) }

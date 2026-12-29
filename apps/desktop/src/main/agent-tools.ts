@@ -1,8 +1,8 @@
-import { TaskError } from '../agent/error'
+import { TaskError } from './task-error'
 import { z } from 'zod'
 import type { Library } from '../shared/library'
 import type { Section } from '../shared/document'
-import type { ToolAccess } from '../agent/contract'
+import type { ToolAccess } from './sidecar/contract'
 
 export function sectionTools(section: Section, library: Library): ToolAccess {
   const keyword = z.object({ keyword: z.string().trim().min(1).max(80) }).strict()

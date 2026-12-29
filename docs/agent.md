@@ -4,13 +4,13 @@
 
 当前实现使用 read_document、list_decks 和 search_cards。按片段传入正文，模型只返回草稿数据，主进程逐条校验引文并通过事务保存。get_card 与 create_card_drafts 保留为后续扩展。工具协议返回 400、422 或 501 时尝试普通文本请求。
 
-默认按需启动 Python 伴随进程，保留主进程内 TypeScript 回退实现。[迁移路线](agent-migration.md)记录部署与解耦步骤，下表描述产品能力的演进。
+制卡与批改按需启动 [Python 伴随进程](python-sidecar.md)。Electron 只向它提供本次任务需要的数据，并在执行模型请求、工具调用和保存草稿之前检查权限与结果。
 
 ## 1. 能力分期
 
 | 阶段 | 触发方式 | 行为 |
 | --- | --- | --- |
-| A · MVP 嵌入式 | 用户导入资料 | Agent 按需查文档、分类和重复卡，生成草稿。日常批改使用一次结构化请求 |
+| A · MVP 制卡与批改 | 用户导入资料 | Agent 按需查文档、分类和重复卡，生成草稿。日常批改使用一次结构化请求 |
 | B · 指令式 | 用户主动发出自然语言指令 | 通过同一工具注册表查历史、筛选卡片、组织加练 |
 | C · 主动式 | 用户启用后，由学习事件或定时任务触发 | 汇总反复遗漏、提出可采纳的学习建议，允许查看和删除长期记忆 |
 
@@ -49,7 +49,7 @@
 
 ### 运行时边界
 
-[任务管理器](../apps/desktop/src/main/agent-tasks.ts)把桌面请求解析成 [运行时](../apps/desktop/src/main/sidecar/runtime.ts) 的单段或单卡 JSON 输入。制卡输入为 version、section、preferred（分类名称）、instruction，批改输入为 version、front、back、response。模型请求函数、工具访问接口与取消信号通过参数注入，留在本机进程内。Python 通过标准流发送反向请求。宿主按进程、任务、调用和模型返回的工具编号授权，并在写入或展示前[校验结果](../apps/desktop/src/agent/contract.ts)。
+[任务管理器](../apps/desktop/src/main/agent-tasks.ts)把桌面请求解析成 [Python Agent](../apps/agent/agent.py) 的单段或单卡 JSON 输入。制卡输入为 version、section、preferred（分类名称）、instruction，批改输入为 version、front、back、response。[主进程客户端](../apps/desktop/src/main/sidecar/client.ts)持有模型请求函数、工具访问接口与取消信号。Python 通过标准流发送反向请求。宿主按进程、任务、调用和模型返回的工具编号授权，并在写入或展示前[校验结果](../apps/desktop/src/main/sidecar/contract.ts)。
 
 [工具实现](../apps/desktop/src/main/agent-tools.ts)在宿主按段创建。每段最多 5 轮、每轮最多 6 次工具调用、每段至多 20 张卡。每轮开始前检查序列化消息长度上限 32000。单次模型请求超时 45 秒。首次工具请求遇到 HTTP 400、422、501 时，会额外尝试一次普通文本请求。批改无工具调用。
 

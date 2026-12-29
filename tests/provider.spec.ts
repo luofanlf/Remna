@@ -213,13 +213,11 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           if (binary && process.platform === 'darwin') {
             const child = spawnSync('/usr/bin/pgrep', ['-P', String(app.process().pid), '-x', 'remna-agent'],
               { encoding: 'utf8' })
-            if (process.env.REMNA_AGENT_RUNTIME !== 'typescript') {
-              expect(child.status).toBe(0)
-              agentPid = child.stdout.trim()
-              expect(agentPid).toMatch(/^\d+$/)
-              const path = execFileSync('/bin/ps', ['-p', agentPid, '-o', 'comm='], { encoding: 'utf8' }).trim()
-              expect(realpathSync(path)).toBe(realpathSync(resolve(binary, '../../Resources/remna-agent/remna-agent')))
-            } else expect(child.status).toBe(1)
+            expect(child.status).toBe(0)
+            agentPid = child.stdout.trim()
+            expect(agentPid).toMatch(/^\d+$/)
+            const path = execFileSync('/bin/ps', ['-p', agentPid, '-o', 'comm='], { encoding: 'utf8' }).trim()
+            expect(realpathSync(path)).toBe(realpathSync(resolve(binary, '../../Resources/remna-agent/remna-agent')))
           }
           expect(requests.at(-1)).toEqual({ front: 'RDB', back: '数据快照', response: '快照' })
           await page.getByRole('button', { name: /^困难/ }).click()

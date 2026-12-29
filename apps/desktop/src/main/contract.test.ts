@@ -1,11 +1,14 @@
 import { expect, test, vi } from 'vitest'
 import samples from '../../../../tests/fixtures/agent-v1.json'
 import { createAgentTasks } from './agent-tasks'
-import { generateInput, gradeInput } from '../agent/contract'
+import { generateInput, gradeInput } from './sidecar/contract'
 
 test('宿主拒绝越界输入、错误引文和无效反馈，独立复核建议', async () => {
   const { generate, grade } = samples
   const { section } = generate.input
+  for (const extra of [{ version: 2 }, { library: {} }, { section: { ...section, path: '/file' } }]) {
+    expect(generateInput.safeParse({ ...generate.input, ...extra }).success).toBe(false)
+  }
   expect(() => generateInput.parse({ ...generate.input, section: {
     ...section, text: generate.oversize.value.repeat(generate.oversize.repeat)
   } })).toThrow()

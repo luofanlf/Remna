@@ -1,9 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
-import { completeRound } from '../../agent/round'
+import { completeRound } from './round'
 import { z } from 'zod'
-import type { AgentRuntime, Reply } from '../../agent/contract'
-import { TaskError } from '../../agent/error'
-import { typescriptRuntime } from '../../agent/runtime'
+import type { PythonAgent, Reply } from './contract'
+import { TaskError } from '../task-error'
 import { createSidecar, type agentCommand } from './transport'
 
 const firstMessages = z.tuple([
@@ -12,9 +11,9 @@ const firstMessages = z.tuple([
 ])
 const initialRequest = z.strictObject({ messages: firstMessages })
 
-export function createRuntime(mode: string | undefined, command: ReturnType<typeof agentCommand>) {
+export function createPythonAgent(command: ReturnType<typeof agentCommand>) {
   const client = createSidecar(command)
-  const grade: AgentRuntime['grade'] = async (input, complete, signal, taskId) => {
+  const grade: PythonAgent['grade'] = async (input, complete, signal, taskId) => {
     const session = await client.start(signal)
     if (!session.methods.includes('answer.grade')) throw new TaskError('Python 助手不支持批改', 'state')
     let requested = false
@@ -35,7 +34,7 @@ export function createRuntime(mode: string | undefined, command: ReturnType<type
     if (!received) throw new TaskError('批改响应无效')
     return result
   }
-  const generate: AgentRuntime['generate'] = async (input, complete, access, signal, taskId) => {
+  const generate: PythonAgent['generate'] = async (input, complete, access, signal, taskId) => {
     const session = await client.start(signal)
     if (!session.methods.includes('section.generate')) throw new TaskError('Python 助手不支持制卡', 'state')
     const history: object[] = []
@@ -74,7 +73,5 @@ export function createRuntime(mode: string | undefined, command: ReturnType<type
     if (!done) throw new TaskError('制卡响应无效')
     return result
   }
-  const runtime: AgentRuntime = mode === 'typescript' ? typescriptRuntime
-    : mode === 'python-grade' ? { ...typescriptRuntime, grade } : { generate, grade }
-  return { runtime, close: client.close }
+  return { generate, grade, close: client.close }
 }

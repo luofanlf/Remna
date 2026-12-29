@@ -1,5 +1,5 @@
 import type { Complete } from './contract'
-import { TaskError } from './error'
+import { TaskError } from '../task-error'
 
 export async function completeRound(complete: Complete, messages: object[], tools: object[],
   step: number, signal: AbortSignal) {

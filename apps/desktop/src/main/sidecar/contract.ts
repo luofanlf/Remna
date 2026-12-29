@@ -1,7 +1,7 @@
-import { TaskError } from './error'
+import { TaskError } from '../task-error'
 import { z } from 'zod'
-import { feedbackSchema, type Feedback } from '../shared/ai'
-import type { Section } from '../shared/document'
+import { feedbackSchema, type Feedback } from '../../shared/ai'
+import type { Section } from '../../shared/document'
 
 const draft = z.object({
   front: z.string().trim().min(1).max(4000),
@@ -32,7 +32,7 @@ export interface ToolAccess {
   execute: (name: string, args: string) => unknown
 }
 
-export interface AgentRuntime {
+export interface PythonAgent {
   generate(input: z.infer<typeof generateInput>, complete: Complete, access: ToolAccess,
     signal: AbortSignal, taskId: string): Promise<unknown>
   grade(input: z.infer<typeof gradeInput>, complete: Complete, signal: AbortSignal, taskId: string): Promise<unknown>

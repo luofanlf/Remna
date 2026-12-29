@@ -1,16 +1,14 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import samples from '../../../../../tests/fixtures/agent-v1.json'
 import { sectionTools } from '../agent-tools'
-import { gradeInput, validateFeedback, generateInput, validateCards, type Complete } from '../../agent/contract'
-import { typescriptRuntime } from '../../agent/runtime'
-import { createRuntime } from './runtime'
+import { gradeInput, validateFeedback, generateInput, validateCards, type Complete, type Generated } from './contract'
+import { createPythonAgent } from './client'
 import { agentCommand } from './transport'
 import { createAgentTasks } from '../agent-tasks'
-import type { AgentRuntime, Generated } from '../../agent/contract'
 
 const command = agentCommand(false, process.cwd())
-test('使用相同模型回复，Python 批改只请求一次当前卡片，与本地反馈一致', async () => {
-  const agent = createRuntime('python-grade', command)
+test('Python 仅请求一次当前卡片，批改不开放工具', async () => {
+  const agent = createPythonAgent(command)
   try {
     const input = gradeInput.parse(samples.grade.input)
     for (const response of samples.grade.replies) {
@@ -20,10 +18,14 @@ test('使用相同模型回复，Python 批改只请求一次当前卡片，与�
         return { content: JSON.stringify(response) }
       }
       const signal = new AbortController().signal
-      const expected = await typescriptRuntime.grade(input, complete, signal)
-      const result = await agent.runtime.grade(input, complete, signal, crypto.randomUUID())
-      expect(validateFeedback(result)).toEqual(expected)
-      expect(requests).toEqual([requests[0], requests[0]])
+      const result = await agent.grade(input, complete, signal, crypto.randomUUID())
+      const { front, back, response: answer } = input
+      expect(requests).toEqual([{ messages: [
+        { role: 'system', content: expect.any(String) },
+        { role: 'user', content: JSON.stringify({ front, back, response: answer }) }
+      ] }])
+      expect(validateFeedback(result)).toEqual(response.verdict === 'uncertain'
+        ? { ...response, suggestedRating: null } : response)
     }
   } finally {
     await agent.close()
@@ -31,11 +33,11 @@ test('使用相同模型回复，Python 批改只请求一次当前卡片，与�
 })
 
 test('Python 制卡回传工具结果，宿主限制工具、轮数与降级', async () => {
-  const agent = createRuntime('python', command)
+  const agent = createPythonAgent(command)
   const input = generateInput.parse(samples.generate.input)
   const run = async (complete: Complete) => {
     const tools = sectionTools(input.section, { decks: [], cards: [] })
-    return validateCards(await agent.runtime.generate(input, complete, tools,
+    return validateCards(await agent.generate(input, complete, tools,
       new AbortController().signal, crypto.randomUUID()), input.section)
   }
   const call = (name: string, args = '{}') => ({ id: name, function: { name, arguments: args } })
@@ -62,13 +64,16 @@ test('Python 制卡回传工具结果，宿主限制工具、轮数与降级', a
       if ('tools' in payload) throw new Error('HTTP 422')
       return answer
     })).toHaveLength(1)
+    const unauthorized = vi.fn().mockRejectedValue(new Error('HTTP 401'))
+    await expect(run(unauthorized)).rejects.toThrow('401')
+    expect(unauthorized).toHaveBeenCalledTimes(1)
   } finally {
     await agent.close()
   }
 })
 
 test('并行批改先完成，只中断指定制卡请求，忽略迟到结果', async () => {
-  const agent = createRuntime('python', command)
+  const agent = createPythonAgent(command)
   const controller = new AbortController()
   const input = generateInput.parse(samples.generate.input)
   let started!: (signal: AbortSignal) => void
@@ -76,13 +81,13 @@ test('并行批改先完成，只中断指定制卡请求，忽略迟到结果',
   let release!: () => void
   const blocked = new Promise<void>(resolve => { release = resolve })
   try {
-    const pending = agent.runtime.generate(input, async (_, signal) => {
+    const pending = agent.generate(input, async (_, signal) => {
       started(signal)
       await blocked
       return { content: JSON.stringify(samples.generate.replies[0]) }
     }, sectionTools(input.section, { decks: [], cards: [] }), controller.signal, crypto.randomUUID())
     const signal = await active
-    const grade = () => agent.runtime.grade(gradeInput.parse(samples.grade.input),
+    const grade = () => agent.grade(gradeInput.parse(samples.grade.input),
       async () => ({ content: JSON.stringify(samples.grade.replies[0]) }),
       new AbortController().signal, crypto.randomUUID())
     expect(await grade()).toEqual(samples.grade.replies[0])
@@ -97,13 +102,12 @@ test('并行批改先完成，只中断指定制卡请求，忽略迟到结果',
   }
 })
 
-
-test('同一份资料在双端产生相同的进度、草稿与失败终态', async () => {
-  const agent = createRuntime('python', command)
+test('逐段保存并发送进度，无效引用中止后续写入', async () => {
+  const agent = createPythonAgent(command)
   const { input, replies, invalid } = samples.generate
   const task = { version: 1, taskId: crypto.randomUUID(), method: 'cards.generate',
     documentId: 'a'.repeat(64), preferred: '', instruction: input.instruction }
-  async function replay(runtime: AgentRuntime) {
+  try {
     const events: unknown[] = []
     const saved: Generated[][] = []
     const responses = [...replies, invalid]
@@ -112,37 +116,27 @@ test('同一份资料在双端产生相同的进度、草稿与失败终态', as
       documents: { get: () => ({ id: task.documentId, title: '示例',
         sections: responses.map(() => input.section) }) },
       drafts: { batch: () => ({ completed: 0 }), save: (_, __, cards) => saved.push(cards) }
-    }, async () => ({ content: JSON.stringify(responses.shift()) }), update => events.push(update), runtime)
-    return { result: await tasks.run(task), events, saved }
-  }
-  try {
-    const expected = await replay(typescriptRuntime)
-    expect(expected.saved).toHaveLength(2)
-    expect(expected.result).toMatchObject({ type: 'failed', code: 'model' })
-    expect(await replay(agent.runtime)).toEqual(expected)
+    }, async () => ({ content: JSON.stringify(responses.shift()) }), update => events.push(update), agent)
+    expect(await tasks.run(task)).toMatchObject({ type: 'failed', code: 'model' })
+    expect(saved).toEqual(replies.map(reply => reply.cards))
+    expect(events).toMatchObject([
+      { type: 'started' },
+      { type: 'progress', completed: 1, total: 3 },
+      { type: 'progress', completed: 2, total: 3 }
+    ])
   } finally {
     await agent.close()
   }
 })
 
-test('默认运行时缺失时不发模型请求，显式回退无需解释器', async () => {
-  const missing = { file: '/nonexistent/remna-agent', args: [] }
-  const input = gradeInput.parse(samples.grade.input)
-  let requests = 0
-  const complete = async () => {
-    requests++
-    return { content: JSON.stringify(samples.grade.replies[0]) }
+test('缺少 Python 程序时直接失败，不发模型请求', async () => {
+  const agent = createPythonAgent({ file: '/nonexistent/remna-agent', args: [] })
+  const complete = vi.fn()
+  try {
+    await expect(agent.grade(gradeInput.parse(samples.grade.input), complete,
+      new AbortController().signal, crypto.randomUUID())).rejects.toThrow('Python')
+    expect(complete).not.toHaveBeenCalled()
+  } finally {
+    await agent.close()
   }
-  const run = async (mode?: string) => {
-    const agent = createRuntime(mode, missing)
-    try {
-      return await agent.runtime.grade(input, complete, new AbortController().signal, crypto.randomUUID())
-    } finally {
-      await agent.close()
-    }
-  }
-  await expect(run()).rejects.toThrow('Python')
-  expect(requests).toBe(0)
-  expect(await run('typescript')).toEqual(samples.grade.replies[0])
-  expect(requests).toBe(1)
 })

@@ -9,11 +9,11 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 - [产品范围、界面与验收场景](docs/product.md)
 - [技术选型、进程边界与数据模型](docs/architecture.md)
 - [自研 Agent、制卡与批改协议](docs/agent.md)
-- [Agent 迁移路线](docs/agent-migration.md) · [Python Sidecar 协议与回退](docs/python-sidecar.md)
+- [Python 伴随进程与通信协议](docs/python-sidecar.md)
 - [开发顺序、检查点与验收清单](docs/plan.md)
 - [仓库协作与 Git 同步约定](AGENTS.md)
 
-第一版采用 Electron、React 和 TypeScript，本地保存资料与学习记录。用户自行配置模型服务，Remna 的自研 Agent 负责按需调用学习工具。FSRS 负责计算复习间隔，最终评级由用户选择。
+桌面使用 Electron、React 和 TypeScript，Agent 使用 Python。资料与学习记录保存在本地。用户自行配置模型服务，Remna 的自研 Agent 负责按需调用学习工具。FSRS 负责计算复习间隔，最终评级由用户选择。
 
 ## 本地开发
 
@@ -24,7 +24,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-制卡和批改首次使用时启动 Python 伴随进程。开发模式默认使用 /usr/bin/python3，需 Python 3.9 或以上版本，可用 `REMNA_PYTHON` 指定解释器绝对路径。无需安装运行时依赖。浏览、自评、加练和语音转写可独立使用。开发时用 `REMNA_AGENT_RUNTIME=typescript pnpm dev` 切回 TypeScript。
+制卡和批改首次使用时启动 Python 伴随进程。开发模式默认使用 /usr/bin/python3，需 Python 3.9 或以上版本，可用 `REMNA_PYTHON` 指定解释器绝对路径。无需安装运行时依赖。浏览、自评、加练和语音转写可独立使用。
 
 退出开发窗口后可在仓库根目录执行下列检查。端到端测试需要可用的 macOS 图形会话。
 
@@ -39,8 +39,6 @@ pnpm e2e
 ## 本机安装与打包
 
 在 Apple Silicon Mac 上执行 `pnpm dmg`。构建脚本使用 /opt/homebrew/bin/python3（实测 3.13.7），也可用 REMNA_BUILD_PYTHON 指定 arm64 Python 3.13 的绝对路径。首次构建会在 apps/agent/dist/venv 下安装[固定版本的打包工具](apps/agent/requirements-build.txt)，需要联网。安装副本已包含解释器。从 `apps/desktop/release/Remna-0.1.0-arm64.dmg` 中将 Remna 拖到「应用程序」。应用使用本机临时签名，未做 Developer ID 签名和 Apple 公证，仅用于自测。构建会覆盖相同版本的镜像。
-
-需要回退时，完全退出已安装的应用后执行 `REMNA_AGENT_RUNTIME=typescript /Applications/Remna.app/Contents/MacOS/Remna`。正常从「应用程序」重新启动即可恢复 Python。切换不改动学习库和模型配置。
 
 可指定从 DMG 复制出的应用来做回归，以下命令假设已拖入「应用程序」。测试使用临时资料库、模拟钥匙串、本机 HTTP 服务和合成音轨。
 

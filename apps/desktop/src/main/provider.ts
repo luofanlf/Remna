@@ -1,4 +1,4 @@
-import { TaskError } from '../agent/error'
+import { TaskError } from './task-error'
 import { app, safeStorage } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

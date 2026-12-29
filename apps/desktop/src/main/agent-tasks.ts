@@ -1,7 +1,6 @@
-import { TaskError } from '../agent/error'
-import { typescriptRuntime } from '../agent/runtime'
+import { TaskError } from './task-error'
 import { generateInput, gradeInput, validateCards, validateFeedback,
-  type AgentRuntime, type Complete, type Generated } from '../agent/contract'
+  type PythonAgent, type Complete, type Generated } from './sidecar/contract'
 import { taskSchema, type Task, type TaskResult, type TaskUpdate } from '../shared/tasks'
 import type { Library, Reference } from '../shared/library'
 import type { Source } from '../shared/document'
@@ -19,7 +18,7 @@ interface Host {
 }
 
 export function createAgentTasks(host: Host, complete: Complete, notify: (update: TaskUpdate) => void,
-  runtime: AgentRuntime = typescriptRuntime) {
+  agent: PythonAgent) {
   const active = new Map<Task['method'], { taskId: string; controller: AbortController }>()
 
   function current(card: Reference) {
@@ -48,7 +47,7 @@ export function createAgentTasks(host: Host, complete: Complete, notify: (update
       if (task.method === 'answer.grade') {
         const { front, back } = current(task.card)
         const input = gradeInput.parse({ version, front, back, response: task.response })
-        const result = await runtime.grade(input, complete, signal, taskId)
+        const result = await agent.grade(input, complete, signal, taskId)
         signal.throwIfAborted()
         current(task.card)
         return { ...identity, type: 'completed', method: task.method, feedback: validateFeedback(result) }
@@ -64,7 +63,7 @@ export function createAgentTasks(host: Host, complete: Complete, notify: (update
         signal.throwIfAborted()
         const section = sections[index]
         const input = generateInput.parse({ version, section, instruction, preferred: deck?.name ?? '' })
-        const result = await runtime.generate(input, complete, sectionTools(section, library), signal, taskId)
+        const result = await agent.generate(input, complete, sectionTools(section, library), signal, taskId)
         signal.throwIfAborted()
         host.drafts.save(documentId, index, validateCards(result, section).map(card => ({
           ...card, category: deck?.name ?? card.category
