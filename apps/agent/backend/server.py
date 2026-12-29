@@ -2,21 +2,17 @@
 import fcntl
 import io
 import json
+import sqlite3
 import os
 from pathlib import Path
 import sys
 import uuid
 
+from .backup import Backup, unique_object
+from .store import Store
 from .errors import Failure, check, require
 
 MAX_FRAME = 4 * 1024 * 1024
-
-
-def unique_object(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError
-    return obj
 
 
 def invalid_number(value):
@@ -37,6 +33,7 @@ class Backend:
         self.root = root
         self.instance = str(uuid.uuid4())
         self.ready = False
+        self.store = None
         self.stopping = False
         self.methods = {"health": self.health, "shutdown": self.shutdown}
 
@@ -51,6 +48,10 @@ class Backend:
     def initialize(self, params):
         check(not self.ready)
         require(params == {"version": 2} and type(params["version"]) is int)
+        self.store = Store(self.root)
+        backup = Backup(self.store)
+        self.methods.update({"storage.snapshot": self.store.snapshot,
+                             "backup.export": backup.export, "backup.restore": backup.restore})
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,
                 "methods": sorted(self.methods)}
@@ -87,6 +88,10 @@ class Backend:
             error = {"code": exc.code, "message": str(exc)}
         except (ValueError, RecursionError, OverflowError):
             error = {"code": -32602, "message": "Invalid parameters"}
+        except sqlite3.IntegrityError:
+            error = {"code": -32004, "message": "State conflict"}
+        except (sqlite3.Error, OSError, EOFError):
+            error = {"code": -32006, "message": "Storage failure"}
         except Exception:
             error = {"code": -32603, "message": "Internal error"}
         return response(request_id, error=error)
@@ -100,6 +105,7 @@ def run(directory):
     workspace = root.resolve() / "migration-v2"
     workspace.mkdir(mode=0o700, exist_ok=True)
     fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    app = None
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         app = Backend(workspace)
@@ -114,4 +120,6 @@ def run(directory):
             sys.stdout.buffer.write(app.handle(frame) + b"\n")
             sys.stdout.buffer.flush()
     finally:
+        if app and app.store:
+            app.store.db.close()
         os.close(fd)

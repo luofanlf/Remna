@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createAgentTasks } from './agent-tasks'
 import { openLibrary } from './database'
 import { candidates, model } from './scheduler'
+import { startBackend } from './sidecar/backend'
 import { agentCommand } from './sidecar/transport'
 import { createPythonAgent } from './sidecar/client'
 import { splitText } from '../shared/document'
@@ -90,7 +91,10 @@ test('M7 · 固定时钟下的新卡、学习、逾期、重学与连续复习�
   expect({ model, initial: null, turns }).toStrictEqual(schedule)
 })
 
-test('M7 · 迁移分类、复习确认、浏览与加练隔离、八表备份恢复', () => {
+test.each([
+  { route: 'M7', exchange: '' },
+  { route: '8C · M7 → Python v2 → M7', exchange: 'migration-v2' }
+])('$route · 迁移分类、复习确认、浏览与加练隔离、八表备份恢复', async ({ exchange }) => {
   const library = openLibrary(join(dir, 'source.sqlite'))
   const restored = openLibrary(join(dir, 'restored.sqlite'))
   try {
@@ -131,10 +135,22 @@ test('M7 · 迁移分类、复习确认、浏览与加练隔离、八表备份�
     expect(library.drafts.batch(source.id).cards).toHaveLength(1)
     expect(dueCards(cards, clock).map(c => c.front)).toEqual([draft.front])
     expect(practiceCards(cards).map(c => c.front)).toEqual([draft.front, card.front])
-    const body = exportBody(library, 'library.remna')
+    if (exchange) mkdirSync(join(dir, exchange))
+    const name = join(exchange, 'library.remna')
+    const file = join(dir, name)
+    const body = exportBody(library, name)
     expect(body).toStrictEqual(archive)
-    expect(restored.restoreFrom(join(dir, 'library.remna'), join(dir, 'before.remna'))).toBe(2)
-    expect(exportBody(restored)).toEqual(body)
+    if (exchange) {
+      const backend = await startBackend(agentCommand(false, process.cwd()), dir)
+      try {
+        await backend.request('backup.restore', { confirm: true })
+        // A missing v2 export must fail rather than silently reusing M7's input.
+        renameSync(file, join(dir, 'original.remna'))
+        await backend.request('backup.export')
+      } finally { await backend.close() }
+    }
+    expect(restored.restoreFrom(file, join(dir, 'before.remna'))).toBe(2)
+    expect(exportBody(restored)).toStrictEqual(body)
     expect(restored.read()).toEqual(library.read())
     expect(restored.drafts.citation(cards.find(c => c.front === draft.front)!.id))
       .toMatchObject({ quote: '记录写命令', location: '第 1 段起' })

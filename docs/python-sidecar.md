@@ -15,6 +15,8 @@
 
 `startBackend` 由主进程以 `--backend-v2 --data-dir <绝对目录>` 拉起同一个 Python 子进程程序。只锁定并使用该目录内的 `migration-v2`。握手传 `{"version":2}`，之后请求带本次 `instanceId`，可用方法以握手清单为准。下文的建议接口还包含后续阶段。
 
+8C 握手校验版本后打开隔离库。`storage.snapshot` 校验独立 SQLite 副本，旧库升级前自动保留对应版本副本。`backup.export` 和 `backup.restore` 仅使用隔离区内 `library.remna`，恢复要求 `confirm=true`，提交前写入 `recovery.remna`。正式库交接与授权文件选择留待 8I–8J。
+
 ### 建议接口
 
 | 方向 | 方法示例 | 输入与约束 |
