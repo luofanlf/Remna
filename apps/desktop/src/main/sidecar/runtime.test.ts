@@ -124,3 +124,25 @@ test('同一份资料在双端产生相同的进度、草稿与失败终态', as
     await agent.close()
   }
 })
+
+test('默认运行时缺失时不发模型请求，显式回退无需解释器', async () => {
+  const missing = { file: '/nonexistent/remna-agent', args: [] }
+  const input = gradeInput.parse(samples.grade.input)
+  let requests = 0
+  const complete = async () => {
+    requests++
+    return { content: JSON.stringify(samples.grade.replies[0]) }
+  }
+  const run = async (mode?: string) => {
+    const agent = createRuntime(mode, missing)
+    try {
+      return await agent.runtime.grade(input, complete, new AbortController().signal, crypto.randomUUID())
+    } finally {
+      await agent.close()
+    }
+  }
+  await expect(run()).rejects.toThrow('Python')
+  expect(requests).toBe(0)
+  expect(await run('typescript')).toEqual(samples.grade.replies[0])
+  expect(requests).toBe(1)
+})

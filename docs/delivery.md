@@ -136,3 +136,9 @@
 
 - 使用 Homebrew Python 3.13.7、PyInstaller 6.16.0 的 arm64 目录模式，electron-builder 将独立解释器放在 Contents/Resources/remna-agent。打包应用的模型场景通过。DMG 约 141.4 MiB，较此前本机镜像增加约 9.1 MiB。hdiutil 校验和临时签名深度验证通过。
 - 只读挂载后复制到名称含空格的临时目录，卸载再运行。强制 Python 的 4 项 Electron 场景通过，核对实际子进程路径和退出。安装副本在空环境、工作目录 / 下从启动至首次批改反向请求单次约 36 ms，空闲 RSS 约 21.9 MiB。此测量不包含模型请求耗时。未做 Developer ID 签名与公证。
+
+## 2H · Python 默认路径与 TypeScript 回退
+
+- 桌面端默认用 Python 制卡和批改。指定 `REMNA_AGENT_RUNTIME=typescript` 后重启可回退。启动失败、版本不符、超时或中断时提示重试，不隐式切换或重放模型请求。数据库、备份格式、语音、凭据与 FSRS 写入路径保持不变。
+- 类型检查、25 项 Vitest、2 项 Python 测试、文档链接和 JSON 示例检查通过。验证缺少可执行文件时模型请求为零，显式回退无需 Python。重新构建和校验 DMG，独立安装副本的临时签名通过深度验证。默认路径与强制 TypeScript 各通过 4 项 Electron 场景，前者断言嵌入程序的真实路径与退出，后者确认没有 remna-agent 子进程。
+- 2A 至 2G 检查点依次为 `f47c51a`、`3d20d80`、`55919c1`、`7b6ec2f`、`cd47fde`、`730b873`、`a66b8b1`。本节随 2H 提交。开发验证使用回环模型、临时库、合成音轨和模拟钥匙串。真实模型、系统麦克风和钥匙串由独立 QA 验收。应用使用临时签名，未做 Developer ID 签名或公证。

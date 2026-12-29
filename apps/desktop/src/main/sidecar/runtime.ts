@@ -74,7 +74,7 @@ export function createRuntime(mode: string | undefined, command: ReturnType<type
     if (!done) throw new TaskError('制卡响应无效')
     return result
   }
-  const runtime: AgentRuntime = mode === 'python' ? { generate, grade }
-    : mode === 'python-grade' ? { ...typescriptRuntime, grade } : typescriptRuntime
+  const runtime: AgentRuntime = mode === 'typescript' ? typescriptRuntime
+    : mode === 'python-grade' ? { ...typescriptRuntime, grade } : { generate, grade }
   return { runtime, close: client.close }
 }

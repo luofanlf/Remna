@@ -213,7 +213,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           if (binary && process.platform === 'darwin') {
             const child = spawnSync('/usr/bin/pgrep', ['-P', String(app.process().pid), '-x', 'remna-agent'],
               { encoding: 'utf8' })
-            if (process.env.REMNA_AGENT_RUNTIME === 'python' || process.env.REMNA_AGENT_RUNTIME === 'python-grade') {
+            if (process.env.REMNA_AGENT_RUNTIME !== 'typescript') {
               expect(child.status).toBe(0)
               agentPid = child.stdout.trim()
               expect(agentPid).toMatch(/^\d+$/)

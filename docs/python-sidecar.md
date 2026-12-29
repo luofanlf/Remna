@@ -1,10 +1,10 @@
 # 第二阶段 · 把 Agent 迁到 Python 伴随进程
 
-**状态**　Python 已支持批改和分段制卡，默认使用 TypeScript。基线为 `66a7af6`。以[开发计划 M7](plan.md)的勾选和[交付记录](delivery.md)为准。
+**状态**　批改和分段制卡默认使用 [Python](../apps/agent/agent.py)，可通过[宿主适配器](../apps/desktop/src/main/sidecar/runtime.ts)切回 TypeScript。基线为 `66a7af6`。以[开发计划 M7](plan.md)的勾选和[交付记录](delivery.md)为准。
 
 ## Sidecar 在 Remna 里做什么
 
-Sidecar 是 Electron 在本机启动和管理的辅助进程。在首次使用 Python 制卡或批改时按需启动一个 `remna-agent`，后续任务复用，退出应用时一并结束。只浏览卡片或使用自评模式复习、加练时无需启动 Python。安装包会携带解释器和依赖，用户无需另装 Python。
+Sidecar 是 Electron 在本机启动和管理的辅助进程。在首次使用 Python 制卡或批改时按需启动一个 `remna-agent`，后续任务复用，退出应用时一并结束。只浏览卡片或使用自评模式复习、加练时无需启动 Python。安装包已携带解释器和依赖，用户无需另装 Python。
 
 以一份两段的 Redis 笔记为例。Electron 从资料库取出第一段，交给 Python 组织提示词和工具循环。模型想查询已有问题时，Python 向 Electron 请求执行 `search_cards`。Electron 校验权限，返回有限的题目摘要。Python 交回候选卡片，Electron 核对引文、保存草稿并推进分段进度。第二段中途退出时，第一段仍可用。重新打开后由用户继续生成。
 
@@ -24,7 +24,7 @@ React → preload → Electron 主进程
 | --- | --- |
 | [桌面任务协议](../apps/desktop/src/shared/tasks.ts) | 保留 `runTask`、`cancelTask` 以及 `cards.generate`、`answer.grade` 的现有行为，界面无须知道运行时类型 |
 | [任务管理器](../apps/desktop/src/main/agent-tasks.ts) | 选定本次任务的运行时，控制整个文档的进度和终态，保存前校验引用，批改前后复核卡片版本 |
-| [现有运行时](../apps/desktop/src/agent/runtime.ts) | 保留为测试基线与回退实现，逐步将单段生成、单卡批改交给 Python |
+| [现有运行时](../apps/desktop/src/agent/runtime.ts) | 保留为测试基线与回退实现，默认由 Python 处理单段生成和单卡批改 |
 | [工具](../apps/desktop/src/main/agent-tools.ts)与[模型适配器](../apps/desktop/src/main/provider.ts) | Electron 根据活动调用授权，执行只读查询并代发模型请求。语音录制与转写沿用原路径，只有用户确认后的文字进入批改 |
 
 ## 迁移顺序与验收
@@ -82,7 +82,7 @@ React → preload → Electron 主进程
 - **传输**　JSON-RPC 2.0 over stdio。标准输入和标准输出使用 UTF-8，每行一个 JSON 对象，正文换行由 JSON 转义。按字节流缓冲至完整行，单条消息上限为 4 MiB，不含换行符。标准错误仅写脱敏诊断，不输出正文、回答、提示词或密钥。
 - **标识**　握手协商 Remna 协议版本 1。桌面 `taskId` 关联整次操作，单段或单卡另有唯一 `callId`，每个双向 RPC 请求用独立 `id` 配对。反向请求的 params 带 taskId 和 callId。model.complete 只另传 messages，tool.call 只另传模型返回的工具调用 id。工具结果是宿主序列化的 JSON 字符串。宿主校验进程实例、任务与调用的绑定，忽略旧进程或旧段的迟到回复。
 - **权限**　只传当前段和要求或当前正反面及回答。凭据、文件路径、全量卡库、数据库连接和录音不进入管道。反向请求只允许使用当前调用绑定的模型和工具，拒绝自定义地址、请求头、任意网络访问和写库指令。
-- **失败**　启动或握手失败且尚未发出模型请求时，可为本次任务选用 TypeScript，并提示降级。任务开始执行后固定运行时，超时或进程退出时不自动重放可能已计费的请求。保留已提交的段落，用户重试时分配新任务 ID。
+- **失败**　启动或握手失败时提示用户重试，需回退时显式切换到 TypeScript 并重启应用。任务开始执行后固定运行时，超时或进程退出时不自动重放可能已计费的请求。保留已提交的段落，用户重试时分配新任务 ID。
 
 | 方向 | 方法 | 用途 |
 | --- | --- | --- |
@@ -93,4 +93,4 @@ React → preload → Electron 主进程
 
 开发时使用 `REMNA_AGENT_RUNTIME=python pnpm dev`、`REMNA_AGENT_RUNTIME=python-grade pnpm dev` 或 `REMNA_AGENT_RUNTIME=typescript pnpm dev` 分别验证全 Python、仅 Python 批改与全 TypeScript。开发解释器默认 /usr/bin/python3，可用 REMNA_PYTHON 指定 3.9+ 解释器绝对路径。握手限时 5 秒，单卡 55 秒，单段 285 秒。启动失败提示重试，不自动重放。
 
-每个步骤独立提交并核对远端。2A 至 2G 期间保持 TypeScript 为默认实现。第二阶段暂不引入长期记忆、RAG 或主动学习任务。
+每个步骤独立提交并核对远端。2A 至 2G 期间保持 TypeScript 为默认实现，2H 切换为 Python。第二阶段暂不引入长期记忆、RAG 或主动学习任务。
