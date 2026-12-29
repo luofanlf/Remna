@@ -1,100 +1,123 @@
-# 技术架构与数据约定
+# Remna 架构设计与本地后端迁移
 
-以[产品验收场景](product.md)为交付依据。下文按 0.1.0 实际代码记录。桌面依赖见 pnpm-lock.yaml，Python 打包工具见 apps/agent/requirements-build.txt。
+**已选定方案 B，尚未切换。** 以 `419596e` 的 M7 为迁移基线。当前 Electron 管理 SQLite、调度、工具和模型请求，Python 仅按需处理批改和单段制卡。目标是一个随应用启动的 Python 本地后端，统一提供离线学习和 AI 功能。Electron 只负责界面、原生能力和进程管理。本文描述目标与交接条件，现有启动命令见 [README](../README.md)。
 
-**后续提案**　[项目面试制卡](learning-agent-product.md)计划由主进程管理只读项目来源、发送授权、问答与待审草稿。Python 继续按任务运行。确认后复用普通卡与正式复习路径。[开发版第 4–7 节](learning-agent.md)列出新增边界、迁移和备份策略，下文的数据表和权限仍为现状。
+[产品体验](learning-agent-product.md) · [开发与验收](learning-agent.md) · [协议与生命周期](python-sidecar.md) · [Agent 任务](agent.md) · [唯一进度清单](plan.md)
 
-## 1. 工程结构
-
-| 层 | 技术选择 | 职责 |
-| --- | --- | --- |
-| 桌面 | Electron、electron-vite、electron-builder、hdiutil | macOS 窗口、系统权限、打包 DMG |
-| 界面 | React、TypeScript、Tailwind CSS、原生表单控件、Zustand | 双栏布局、卡面状态、输入草稿、任务进度 |
-| 本地数据库 | SQLite、better-sqlite3、Drizzle ORM | 事务、迁移、队列查询与学习记录 |
-| 学习 | ts-fsrs | 生成四档候选状态，应用最终选择 |
-| AI | 自研 Python Agent、Zod、OpenAI 兼容协议 | 模型适配、工具调用、结构化结果校验 |
-| 资料与语音 | PDF.js、文本解析、MediaRecorder、独立 STT Provider | 提取文本、保留来源、录音和转写 |
-| 工程与测试 | pnpm workspace、Vitest、Playwright | 模块边界、固定时钟回归、模拟模型响应 |
-
-```text
-apps/agent/       Python 标准库运行时与构建依赖
-apps/desktop/src/
-  main/          应用生命周期、任务管理、授权工具、IPC、凭据
-  main/sidecar/  子进程通信、调用授权、模型预算和结果校验
-  preload/       contextBridge 暴露类型化操作
-  renderer/      分类、列表、单卡、导入、设置
-  shared/        跨进程类型、校验、队列和资料分段
-apps/desktop/scripts/dmg.sh   macOS 镜像制作与校验
-tests/            Electron 端到端场景
-```
-
-主进程的 database.ts 负责迁移和装配，reviews.ts 与 scheduler.ts 管理正式学习，agent-tasks.ts 驱动整份资料的分段任务和单卡批改。agent-tools.ts 在宿主校验并执行工具，provider.ts 负责凭据和网络请求。详见 [Agent 任务协议](agent.md)与[Python 伴随进程](python-sidecar.md)。学习调度可以脱离网络和 Electron 运行。共享类型不依赖 UI、数据库驱动或模型 SDK。
-
-## 2. 进程与接口
+## 1. 系统边界
 
 ```mermaid
-flowchart LR
-  UI[React 界面] --> Bridge[Preload 类型化接口]
-  Bridge --> Main[主进程应用服务]
-  Main --> Learning[学习与调度]
-  Main --> Task[主进程任务管理器]
-  Task --> Host[主进程客户端]
-  Host <-->|标准流| AI[Python Agent]
-  Task --> Library[资料与卡片服务]
-  Main --> Speech[语音转写]
-  Host --> Tools[授权工具]
-  Tools --> Library
-  Host --> Provider[主进程模型适配器]
-  Provider --> Model[用户配置的模型]
-  Library --> DB[(SQLite)]
-  Learning --> DB
+flowchart TB
+  subgraph Client["Electron 薄客户端"]
+    UI["React · 展示、输入、录音、确认"] --> Bridge["preload · 白名单与窗口校验"]
+    Bridge --> Main["主进程 · 启停、传输、原生对话框"]
+    Main --> Native["系统权限、受保护凭据与文件选择"]
+  end
+  subgraph Backend["Python 本地后端"]
+    API["应用接口 · 版本、身份、授权、取消"] --> Study["分类、卡片、队列、FSRS"]
+    API --> Docs["资料、项目证据、草稿、备份"]
+    API --> Tasks["任务与会话、Steering、Follow-up"]
+    API --> Settings["设置、服务探测、语音转写"]
+    Tasks --> Core["Agent Loop、Skills、上下文、工具策略"]
+    Core --> Tools["受限只读工具"]
+    Tools --> Reads["按任务裁剪的查询"]
+    Reads --> Docs
+    Reads --> Study
+    Tasks --> Docs
+    Core --> Provider["模型与语音 HTTP 适配器"]
+    Settings --> Provider
+    Study --> Storage["事务与迁移"]
+    Docs --> Storage
+    Tasks --> Storage
+    Storage --> DB[(SQLite)]
+  end
+  Main <-->|"私有标准流 JSON-RPC"| API
+  Provider --> Remote["用户选择的服务"]
 ```
 
-启用上下文隔离，关闭渲染进程的 Node 访问。Preload 仅暴露确定的操作。主进程验证调用窗口、参数、对象归属和任务范围。资料正文、卡片 Markdown 与模型输出按不可信内容渲染。用户选择文件后，渲染进程通过 File API 读取，PDF.js 使用本地 Worker。模型无法获取文件系统路径。
+- **一个本机后端**　桌面启动时拉起打包的 Python 子进程，按数据目录保证单实例。进程内按职责分模块，首版不开放网络监听、不依赖常驻守护进程、云账号、MCP Server 或第二个 Agent 进程。
+- **依赖方向**　界面只依赖类型化操作。后端应用服务组织业务，领域规则不依赖 Electron、RPC 和模型 SDK。SQLite、时钟、原生凭据、文件来源和 HTTP 通过窄接口注入。无界面模式可用临时目录、固定时钟和模拟服务跑完整学习流程。
+- **故障代价**　离线表示不依赖网络或模型，仍需要本地后端。模型、麦克风、转写或密钥不可用时，卡库、翻面、自评、加练和备份保持可用。后端退出则暂停依赖库的操作，保留界面输入，重启并对账。禁止临时切回 TypeScript 写库。
 
-| 操作 | 输入与返回 | 约束 |
+## 2. 从 M7 到方案 B 的责任交接
+
+| M7 的实现位置 | 目标所有者和迁移内容 | 客户端保留 |
 | --- | --- | --- |
-| library / list | 返回所有分类及卡片摘要 | 界面按分类和时间筛选，无背面 |
-| answer / preview | 卡片 ID 与版本 → 背面或带调度候选的预览 | preview 只接受到期卡和新卡 |
-| runTask / answer.grade | 卡片版本和最终文本 → 反馈 | 请求前后校验版本，切卡时取消 |
-| library / rate | 预览 ID、评级和可选批改 → 更新后的摘要 | 事务内去重和校验 |
-| library / practice | 练习 ID、卡片版本和可选批改 → 更新后的摘要 | 只写练习日志 |
-| runTask / cards.generate | 文档、分类与要求 → 进度和终态 | 从首个未完成段继续，桌面端用 batch 读取草稿 |
-| cancelTask | 本次调用的任务 ID | 只取消匹配任务，忽略迟到结果 |
-| library / accept | 文档 ID、勾选及编辑后的草稿 → 更新后的摘要 | 同一草稿只入库一次 |
+| [应用入口](../apps/desktop/src/main/index.ts)、[IPC](../apps/desktop/src/main/library-ipc.ts)、[preload](../apps/desktop/src/preload/index.ts) | Python 应用接口验证命令、版本、权限和对象归属，返回显示数据 | 窗口、主帧及来源验证、上下文隔离、禁用 Node、允许的系统操作、重连提示 |
+| [数据库](../apps/desktop/src/main/database.ts)、[队列](../apps/desktop/src/shared/queue.ts) | Python 独占库连接、迁移、分类和卡片读写、到期和加练队列、计数与下一刷新时间 | 分类选择、列表滚动、时间文案、唤醒时请求刷新 |
+| [调度](../apps/desktop/src/main/scheduler.ts)、[复习](../apps/desktop/src/main/reviews.ts) | Python 计算 FSRS、持有预览、提交评级与日志、判断重复或过期 | 显示四档和确认动作。客户端不得提交候选状态或自行计算到期时间 |
+| [提取](../apps/desktop/src/renderer/parse.ts)、[分段](../apps/desktop/src/shared/document.ts)、[资料](../apps/desktop/src/main/documents.ts)、[草稿](../apps/desktop/src/main/drafts.ts) | Python 负责解析、分段、哈希、去重、引用、续跑、审核和接受事务 | 选文件、粘贴、预览、编辑勾选和确认 |
+| [备份](../apps/desktop/src/main/backup.ts)、[文件对话框](../apps/desktop/src/main/backup-dialog.ts) | Python 生成与验证快照、替换事务、维护恢复前副本 | 选择读写目标、展示覆盖范围和取得确认 |
+| [模型、配置与转写](../apps/desktop/src/main/provider.ts) | Python 管理服务配置、地址校验、探测、模型适配、HTTP、超时与取消 | 原生安全存储、录音、编辑转写、显示配置状态。禁止代发模型 HTTP |
+| [任务](../apps/desktop/src/main/agent-tasks.ts)、[工具](../apps/desktop/src/main/agent-tools.ts)、[客户端](../apps/desktop/src/main/sidecar/client.ts)、[预算](../apps/desktop/src/main/sidecar/round.ts) | Python 接受整份制卡任务，持有唯一消息历史、工具注册、授权、预算、进度、取消和队列 | 发起或停止任务、转发引导、展示已校验状态。取消旧的逐段反向调用 |
+| [Python 入口](../apps/agent/agent.py)、[进程传输](../apps/desktop/src/main/sidecar/transport.ts) | 在现有 Python 工程演进应用服务和 Agent 子模块，固定可执行入口。分离协议读写、调度与技能 | 检查打包程序路径、版本和进程归属，分帧配对，退出清理 |
 
-区分权限拒绝、离线、模型返回格式错误、数据版本冲突和取消。失败时保留用户输入，展示可执行的恢复操作。
+### 模块组织建议
 
-## 3. 持久化
+```text
+apps/desktop/src/     renderer / preload / main（原生适配与后端客户端）
+apps/agent/           现有 Python 工程，逐步扩成完整本地后端
+  agent.py            入口与依赖装配
+  protocol/           v2 命令、事件、错误映射
+  application/        业务用例、授权、互斥、确认、任务生命周期
+  learning/           卡库、队列、预览、FSRS、日志
+  materials/          解析、分段、证据、草稿
+  runtime/            Agent Loop、工具、Skills、上下文、会话与队列
+  infrastructure/     SQLite、备份、服务配置、凭据适配和 HTTP
+```
 
-业务实体使用稳定 ID。时间统一存为 UTC 时间戳，本地日期用于展示与当天练习统计。提取的正文进入本机 SQLite，原始文件保留在用户选择的位置。分类先做单层，每张卡归属一个分类，「全部分类」为查询范围。
+目录是落点建议。先接入真实调用再增设模块。Python 内置工具直接调用受限的应用查询接口。桌面用结果和事件交互。未来确有跨产品工具接入时才考虑 MCP，并单独处理用户授权、配额与来源隔离。
 
-| 实体 | 关键字段及约束 |
-| --- | --- |
-| decks | id、name、created_at |
-| documents | 分段 JSON 的内容哈希、标题、正文及页码或段落位置 |
-| completed_sections / drafts | 已完成分段、正背面、来源、建议分类、确认后的 cardId；同一草稿只入库一次 |
-| cards | deck_id、front、back、revision，修改时递增版本，来源由 drafts.accepted_id 反查 |
-| memory_states | cardId 唯一、FSRS 完整状态、dueAt、调度器及参数版本、revision；按到期时间索引 |
-| review_logs | attemptId 唯一、cardId、卡片版本、复习时间、建议与最终评级、调度前后快照 |
-| practice_logs | attemptId、cardId、练习时间、卡片版本。独立的 grading JSON 记录用户选择的 grade（1–4）和可选的 response、feedback，旧记录可能没有 grade |
-| 独立的 text-model.json 与 speech-model.json | 模型名、服务地址和加密密钥，不随学习资料备份 |
+## 3. 三条端到端路径
 
-正式复习也要关联当次回答和批改结果，保存用户确认的转写文本，默认清理原始录音。浏览只读。普通编辑保留记忆状态，已改为不同考点时建议新建卡。历史记录需能还原当时的答题依据，首版可随记录保存正背面快照。
+**日常复习**　界面请求某分类的队列，后端返回正面摘要、计数与刷新时间。用户翻面时后端读取同一版本的背面并生成四个候选。用户选择后提交尝试 ID、评级与可选反馈，后端在同一事务写日志和状态，提交成功才返回下一张。用户点击批改只产生建议。无模型也能走完整条路径。
 
-## 4. 复习一致性
+**资料制卡**　原生文件选择或粘贴 → Python 提取与预览 → 用户确认开始 → Python 读取首个未完成段 → 内置 Agent 调模型和只读工具 → 后端核验逐字引用 → 单段事务同时保存草稿与进度 → 发送进度 → 用户编辑、勾选并确认入库。卡片入库时没有正式复习记录。新任务从已提交位置继续。
 
-1. 查询范围内已入库的新卡和到期时间不晚于当前时刻的卡。按到期时间、稳定 ID 排序，新卡排最后。启动、唤醒、切换分类、确认后重查，按最近到期时间安排刷新。
-2. 生成预览时冻结时钟、卡片版本、调度状态版本和参数。一次计算四个完整候选，连同尝试 ID 缓存在主进程。预览最长有效 5 分钟，候选到期后无法选择该档。
-3. 确认时先查 attemptId。已提交则返回原结果。否则核验预览、卡片版本和调度版本。在同一 SQLite 事务内写正式日志并按版本更新状态，任一失败都回滚。用户确认的候选即写入的候选。
-4. 同一卡片的并发提交只有一个版本更新成功。过期预览重新计算后请用户重新选择。启动后若预览丢失，按数据库重建。
-5. 加练只写练习记录，浏览不写记录。模型、工具、转写和自评翻面均无权写正式调度状态。选择「重来」后到期的卡仍可在当天重新出现。
+**项目面试**　原生选择工作区 → 后端固定 Git 版本并检索 → 用户审核发送范围 → Python 会话逐题组织输入、追问与证据 → 审核草稿 → 复用正式卡写入和学习路径。方向调整、摘要和学习记忆不会扩大授权。详见[开发版第 4–8 节](learning-agent.md)。
 
-**关键测试**：固定时钟覆盖跨日和唤醒、两次确认、并发请求、事务中途失败、加练两轮后正式状态逐字段相同。TS 包版本与 FSRS 算法版本分别记录。升级时对旧状态与固定样例做回放，避免静默改变既有计划。
+## 4. 迁移必须保持的语义
 
-## 5. 本地数据与恢复
+### 旧库字段对照
 
-- 文本和语音服务分别配置地址、模型与密钥。主进程通过 Electron safeStorage 加密保存密钥，界面只显示配置状态。使密钥与服务地址绑定，修改地址后重新确认凭据。日志和导出排除密钥。
-- 第一次调用前显示发送给哪项服务、发送何种数据。出题按需发送片段，批改发送题目、背面、回答与必要上下文。录音只交给配置的转写服务。浏览、自评与本地调度可离线使用。
-- 备份包含数据库一致性快照、来源资料和版本清单，排除录音缓存与密钥。Remna/1 采用压缩的逻辑快照，校验版本及 SHA-256 后在 SQLite 事务中按依赖顺序替换，核验外键并将恢复前副本写入应用目录，失败整体回滚。
-- 发布前用真实安装包验证麦克风授权与拒绝、密钥重启可读、数据目录可写、数据库升级和备份恢复。开发窗口能运行不代表安装包已通过。
+| 表 | 逐项核对 | 常见迁移错误 |
+| --- | --- | --- |
+| `decks`、`cards` | 分类 ID、名称、创建时间，卡片 ID、归属、正背面、修订号与创建时间 | 按名称重建分类导致引用变化，列表带出背面 |
+| `memory_states` | 每卡唯一的完整 `state`、`due_at`、`revision` 与 `model` | 把新卡的无记录状态改成已复习，或混用秒和毫秒 |
+| `review_logs` | 尝试 ID、卡片及版本、确认时间、正背面快照、四档评级、前后状态、模型标识和可空批改 | 用当前背面覆盖历史，用 AI 建议替换用户选择 |
+| `practice_logs` | 尝试 ID、卡片及版本、练习时间、可空 `grading` 原文 | 把旧版缺失的练习评级当作「重来」 |
+| `documents` | 内容 ID、标题、分段 JSON、来源定位及时间 | 在升级时重新解析原文件，破坏已有 ID |
+| `completed_sections`、`drafts` | 文档与段号、草稿 ID、正背面、分类、逐字引文、已接受的卡片 ID | 由卡片数推断进度，或把已接受的卡再次加入草稿 |
+
+### 卡库与学习
+
+- 保留稳定 ID、建卡时间、卡片版本、关系、UTC 毫秒、空值、原始 JSON、历史正背面和调度模型标识。分类名称保留 SQLite NOCASE 唯一语义，删除非空分类先选择迁入目标，同一事务移动并递增修订号。修改正文保留记忆状态。
+- 到期条件为 `due_at <= now`，按到期时间和稳定 ID 排序，新卡最后。浏览只读。按最近学习时间取最久未练的至多五张，加练只记 `practice_logs`，旧 `grading` 可以为空或缺少 `grade`。启动、唤醒、跨日、切分类及提交后重查。
+- 预览冻结卡片与记忆状态版本、同一时钟和参数，有效期最长五分钟。所选候选已经到期、时钟回退、版本变化或后端重启时让用户重新翻面。确认先按 `attempt_id` 查已提交记录，再校验预览。立即事务内写入 `review_logs` 与 `memory_states`，保存用户选中的原候选。重放相同确认至多生效一次，冲突内容拒绝。
+- **FSRS 是切换前置条件。** 以 [锁定版本](../pnpm-lock.yaml) 的 ts-fsrs 5.4.2、`enable_fuzz: false`、`defaults-v1` 和[固定样例](../apps/desktop/src/main/scheduler.test.ts)为基准。Python 实现或依赖版本尚待选型。先验证旧 JSON 的日期、状态枚举、学习步骤和参数映射，对新卡、学习中、复习中、重学、逾期、跨日和连续评级回放。比较四档到期毫秒、状态字段、后续多轮结果及序列化再读。存在未解释差异就停在副本阶段，禁止默认重算、清空历史或改用另一个算法。算法升级另立计划。
+
+### 资料与数据完整性
+
+- 文本和有文字层的 PDF 限 50,000,000 字节。按页或段保留来源，兼容换行、空白、超长行、代理对、最多 2,000 段及每段 3,800 个 UTF-16 代码单元。旧文档按原 `sections` 继续使用。新文档 ID 对规范化的分段 JSON 原始 UTF-8 字节取 SHA-256，保持 `location`、`text` 顺序、转义与紧凑格式。用中英文、表情和多页 PDF 对照旧提取结果，无法匹配时提示差异，禁止悄悄覆盖、重复导入或借用旧进度。
+- 完成段序号从零连续，`completed_sections` 独立于草稿数。零张也提交完成标记，非法结果不推进。保留 `drafts.accepted_id`、原文定位及同文档正面唯一性。接受时重查选择与归属，在同一事务写卡和确认标记。删除正式卡不能令旧请求再次建卡。
+
+## 5. 数据交接与故障恢复
+
+**单一所有者是切换条件。** 8A–8I 保持 M7 正常桌面路径。新后端仅用合成数据、临时用户目录或经授权的一致性副本。开发、安装和测试目录应分别核实，当前开发与安装版可能共用同一个资料库。禁止针对正式库影子写入、双写、逐表交叉接管或同时运行两套业务后端。
+
+1. **准备**　8J 切换前确认远端基线、版本及可用空间，退出旧版，取得数据目录独占锁，确认所有旧连接和在途写入结束。旧程序无法配合加锁时要求先退出。不能确认独占就停止。路径由受信启动配置给出，禁止渲染端任意指定数据库。
+2. **留存恢复点**　对已有库先用 SQLite 一致性备份机制生成受限权限的独立副本，包含已提交 WAL 内容。校验副本可打开、完整性、外键、版本、该版本已有表的行数与关键值。禁止仅复制运行中主库文件。空目录明确走首次建库，损坏库或缺失预期库禁止当空库覆盖。
+3. **验证与迁移**　先在副本演练，再由 Python 独占打开原位置的 `remna.sqlite`。开启外键与 WAL。按 [六个现有迁移](../apps/desktop/src/main/database.ts)的 `user_version` 在立即事务顺序升级，过新版本拒绝，已有 v6 切换时无需转换数据。旧版本按当时存在的表校验，新增列按原语义补齐。迁移和核对通过后才开放业务命令。
+4. **核对**　按稳定主键核对 `decks`、`cards`、`memory_states`、`review_logs`、`practice_logs`、`documents`、`completed_sections`、`drafts`。逐项比较 ID、修订号、到期毫秒、调度快照、原文哈希、已完成段和接受关系。只记脱敏计数和结论。再次启动不得重复迁移。
+5. **失败**　事务中失败则回滚。启动核对失败时冻结写入，保留原库、独立副本和错误原因。经用户确认后在关闭所有连接的情况下从验证过的副本恢复，隔离失败库及配套 WAL 文件。切换后已产生新学习记录时先保全最新数据，优先修复或正向迁移，禁止自动用旧快照覆盖。没有旧 TypeScript 运行时兜底。
+
+### 日常备份与恢复
+
+切换恢复点与用户导出的 [Remna/1](../apps/desktop/src/main/backup.ts) 分开管理。保留 gzip、版本行、正文 SHA-256、UTF-8 JSON、固定八表和原字段，按原始正文字节校验，解压后正文上限 256 MiB。校验表列、外键、文档和调度 JSON，拒绝异常压缩包。导出一致性读快照并原子写入。恢复先验证和提示覆盖范围，暂停任务和写入，立即事务内按依赖逆序删除、正序插入，验证后确保恢复前副本已安全写出再提交。失败整体回滚，成功清空预览、任务及旧授权并刷新界面。M9 起额外的本机表按[面试数据策略](learning-agent.md)处理。备份不加密，禁止包含凭据或录音。
+
+## 6. 系统能力、数据外发与交付
+
+- **原生能力**　Electron 负责系统权限、受保护凭据存取、文件选择与授权。后端只使用自己的应用数据目录和用户授予的特定来源或目标。外部文件通过一次性句柄或受限传输交给对应服务，项目授权单独绑定根目录和只读版本。拒绝任意路径、任意 SQL、命令执行和通用 IPC 转发。模型只见工具输出和批准的数据。
+- **凭据**　沿用系统安全存储保护现有 `text-model.json` 与 `speech-model.json` 的加密值。原生适配器只处理凭据，后端决定模型配置和请求。首次接入校验旧配置和规范化地址，变更地址需重新输入或清除凭据。密钥不可解密就提示重新配置，不影响离线功能。明文仅在用户录入和受信凭据、HTTP 适配器的必要内存中短暂存在。具体交接见[协议](python-sidecar.md)。
+- **出站范围**　文本和转写独立配置。只允许 HTTPS 或本机回环 HTTP，拒绝网址内凭据、查询串、片段及重定向。首次发送前展示服务与数据种类。录音须主动转写，确认文字后才用于批改。模型、消息、工具、日志和备份不接触服务密钥。不得记录正文、路径、音频或底层异常原文。进程隔离不等同于操作系统沙箱。
+- **交付**　新依赖有实际调用才引入，先验证调度兼容性、PDF 提取质量、目标系统支持与打包。安装副本离开仓库仍能无网启动和复习。切换后移除旧数据库驱动、调度、工具、模型和解析依赖前查清其他用途，保留必要的 UI 校验和传输。开发版、安装版、协议和故障说明同步更新。[交付记录](delivery.md)仅记录已验证结果。

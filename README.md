@@ -2,16 +2,16 @@
 
 Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。用户导入自己的笔记，确认 AI 生成的卡片，用语音或文字回忆答案，再根据批改反馈选择下次复习时间。
 
-当前进度见[交付记录](docs/delivery.md)和[开发计划](docs/plan.md)，产品文档包括待实现的目标行为。
+**已选定下一阶段架构，代码仍在 M7。** M8 将把 Electron 收窄为薄客户端，由随应用启动的 Python 本地后端统一管理卡库、FSRS、资料、备份、模型和 Agent。先在隔离库演练，再一次性交接正式库。下文开发命令和使用说明对应当前实现。已验证结果见[交付记录](docs/delivery.md)。
 
 ## 开发文档
 
 - [产品范围、界面与验收场景](docs/product.md)
-- [技术选型、进程边界与数据模型](docs/architecture.md)
-- [自研 Agent、制卡与批改协议](docs/agent.md)
-- [Python 伴随进程与通信协议](docs/python-sidecar.md)
-- [Learning Agent 产品版 · 用一次项目面试做出值得复习的闪卡（提案）](docs/learning-agent-product.md)
-- [Learning Agent 开发版 · 架构、权限、会话与逐步验收（提案）](docs/learning-agent.md)
+- [方案 B 架构、数据交接与故障恢复](docs/architecture.md)
+- [Learning Agent 任务契约与 M7 对照](docs/agent.md)
+- [Python 本地后端、桌面协议 v2 与现有 v1](docs/python-sidecar.md)
+- [产品版 · 升级后怎样学习、怎样用项目面试制卡](docs/learning-agent-product.md)
+- [开发版 · 本地后端迁移、Agent 架构与逐步验收](docs/learning-agent.md)
 - [开发顺序、检查点与验收清单](docs/plan.md)
 - [仓库协作与 Git 同步约定](AGENTS.md)
 
