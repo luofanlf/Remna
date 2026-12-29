@@ -1,8 +1,8 @@
 import type { Citation } from '../shared/document'
 import { VoiceInput } from './VoiceInput'
-import type { Grading } from '../shared/ai'
+import type { Grading, Kind } from '../shared/ai'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Pencil } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, List, Mic, Pencil, Sparkles } from 'lucide-react'
 import { intervalLabel } from '../shared/queue'
 import type { CardSummary, Preview } from '../shared/library'
 import type { EditCard } from './CardDialog'
@@ -25,18 +25,30 @@ export function Study({ cards, selected, edit }: Props) {
   const [busy, setBusy] = useState(false)
   const [citation, setCitation] = useState<Citation | null>(null)
   const [back, setBack] = useState('')
-  const [ai, setAi] = useState(true)
-  const [speech, setSpeech] = useState(false)
+  const [setup, setSetup] = useState<Kind | null>(null)
+  const prompt = useRef<HTMLDialogElement>(null)
+  const [speech, setSpeech] = useState<boolean>()
   const [recording, setRecording] = useState(false)
-  const [configured, setConfigured] = useState(false)
+  const [configured, setConfigured] = useState<boolean>()
   const [response, setResponse] = useState('')
   const [result, setResult] = useState<Grading>()
   const [grading, setGrading] = useState(false)
   const suggested = result?.feedback.suggestedRating
   const settingsOpen = useView(state => state.settingsOpen)
   useEffect(() => {
-    void window.remna.settings('speech').then(settings => setSpeech(!!settings.base)).catch(() => setSpeech(false))
-    void window.remna.settings('text').then(settings => setConfigured(!!settings.base)).catch(() => setConfigured(false))
+    if (setup) prompt.current?.showModal()
+  }, [setup])
+  useEffect(() => {
+    if (settingsOpen) return
+    let current = true
+    const enabled = (kind: Kind) => window.remna.settings(kind).then(value => !!value.base).catch(() => false)
+    void Promise.all([enabled('speech'), enabled('text')]).then(([voice, text]) => {
+      if (current) {
+        setSpeech(voice)
+        setConfigured(text)
+      }
+    })
+    return () => { current = false }
   }, [settingsOpen])
   const active = useRef<string | null>(null)
   function cancelGrade() {
@@ -51,6 +63,8 @@ export function Study({ cards, selected, edit }: Props) {
   const [error, setError] = useState('')
   const index = cards.findIndex(card => card.id === selected)
   const card = cards[index]
+  const deck = useView(state => state.library.decks.find(item => item.id === card.deckId))
+  const ready = configured !== undefined && speech !== undefined
 
   async function open(editing: boolean) {
     setError('')
@@ -125,18 +139,19 @@ export function Study({ cards, selected, edit }: Props) {
   }
 
   return <div className={back ? 'study revealed' : 'study'}>
-    <div className="row">
-      <button className="quiet" onClick={() => navigate()}><ArrowLeft />{practice ? '结束加练' : '返回列表'}</button>
+    <div className="row study-bar">
+      <button className="quiet" onClick={() => navigate()}>
+        {today ? <><List />今日清单</> : <><ArrowLeft />{practice ? '结束加练' : '返回列表'}</>}
+      </button>
       {practice ? <small>自由加练 · 保留原复习时间</small> :
-        <button className="quiet" onClick={() => open(true)}><Pencil />编辑卡片</button>}
+        <div className="toolbar">
+          <small>{today ? '今日复习' : '浏览卡片'}</small>
+          <button className="quiet" aria-label="编辑卡片" title="编辑卡片" onClick={() => open(true)}><Pencil /></button>
+        </div>}
     </div>
-    {configured && !back && <div className="switch w-fit">
-      <button disabled={grading || recording} aria-pressed={ai} onClick={() => setAi(true)}>AI 批改</button>
-      <button disabled={grading || recording} aria-pressed={!ai} onClick={() => setAi(false)}>自评</button>
-    </div>}
-    <article className="flash">
+    <article className="flash" key={back ? 'back' : 'front'}>
       <div className="row">
-        <small>{back ? '参考答案' : '正面'}</small>
+        <small className="truncate">{back ? '参考答案' : deck?.name}</small>
         <div className="toolbar">
           {browsing && <button disabled={cards.length === 1} aria-label="上一张" onClick={() => move(-1)}><ChevronLeft /></button>}
           <small>{today ? `剩余 ${cards.length} 张` : `${index + 1} / ${cards.length}`}</small>
@@ -148,8 +163,10 @@ export function Study({ cards, selected, edit }: Props) {
         <p className="reference-answer">{back}</p>
         {citation && <details><summary className="quiet">原文出处 · {citation.title} · {citation.location}</summary>
           <p>{citation.quote}</p></details>}
+        {response.trim() && <div className="feedback">
+          <small>你的回答</small><p>{result?.response ?? response}</p>
+        </div>}
         {result && <div className="feedback">
-          <small>你的回答</small><p>{result.response}</p>
           <small>AI 批改</small><p>{result.feedback.feedback}</p>
           {!!result.feedback.covered.length && <p>已答对　{result.feedback.covered.join('、')}</p>}
           {!!result.feedback.missing.length && <p>遗漏　{result.feedback.missing.join('、')}</p>}
@@ -157,22 +174,44 @@ export function Study({ cards, selected, edit }: Props) {
         </div>}
       </div> : <>
         <div className="question"><h1>{card.front}</h1></div>
-        <button disabled={grading || recording} className={configured && ai ? "quiet" : "primary"} onClick={() => { setResult(undefined); void open(false) }}>查看背面</button>
+        <button disabled={grading || recording} className="outline-btn" onClick={() => { setResult(undefined); void open(false) }}>查看背面</button>
       </>}
       {error && <p role="alert">{error}</p>}
     </article>
-    {configured && ai && !back && <div className="answer-box">
-      <textarea aria-label="你的回答" value={response} maxLength={20000} disabled={grading || recording}
-        rows={3} placeholder="输入你的回答…" onChange={event => setResponse(event.target.value)} />
-      {response.length > 20000 && <p role="alert">请将回答缩短到 20000 字以内</p>}
-      <div className="row">
-        {settingsOpen ? null : speech ? <VoiceInput disabled={grading} setBusy={setRecording}
-          append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
-          : <button className="quiet" onClick={() => useView.setState({ settingsOpen: 'speech' })}>配置语音输入</button>}
-        {grading ? <button onClick={cancelGrade}>取消批改</button> :
-          <button className="primary" disabled={recording || !response.trim() || response.length > 20000} onClick={submit}>提交批改</button>}
+    {!back && <>
+      <div className="answer-box">
+        <textarea aria-label="你的回答" value={response} maxLength={20000} disabled={grading || recording}
+          rows={3} placeholder="试着用自己的话回答…" onChange={event => setResponse(event.target.value)} />
+        {response.length > 20000 && <p role="alert">请将回答缩短到 20000 字以内</p>}
+        <div className="row">
+          {speech && !settingsOpen ? <VoiceInput disabled={grading} setBusy={setRecording}
+            append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
+            : <button disabled={!ready || grading} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
+          {grading ? <button onClick={cancelGrade}>取消批改</button> :
+            <button className="primary" disabled={!ready || recording || (configured && (!response.trim() || response.length > 20000))}
+              onClick={() => configured ? void submit() : setSetup('text')}><Sparkles />AI 批改</button>}
+        </div>
       </div>
-    </div>}
+      {ready && (!configured || !speech) && <div className="model-hint">
+        <small>{!configured && !speech ? '语音与批改尚未配置' : configured ? '语音输入尚未配置' : 'AI 批改尚未配置'}</small>
+        <button onClick={() => useView.setState({ settingsOpen: configured ? 'speech' : 'text' })}>去设置</button>
+      </div>}
+    </>}
+    {setup && <dialog ref={prompt} aria-labelledby="setup-title" onCancel={() => setSetup(null)}>
+      <div className="import-pane">
+        <h2 id="setup-title">{setup === 'speech' ? '启用语音输入' : '启用 AI 批改'}</h2>
+        <p>{setup === 'speech'
+          ? '先配置语音转写服务。录音结束后，转写的文字会填入回答框，你可以编辑或直接翻面自评。'
+          : '配置文本模型后，即可用参考答案核对你的回答。也可以直接查看背面，自己核对。'}</p>
+        <footer>
+          <button onClick={() => setSetup(null)}>稍后</button>
+          <button className="primary" onClick={() => {
+            useView.setState({ settingsOpen: setup })
+            setSetup(null)
+          }}>{setup === 'speech' ? '配置语音服务' : '配置文本模型'}</button>
+        </footer>
+      </div>
+    </dialog>}
     {back && (practice || preview) && <section className="schedule">
       <div className="row"><small>{practice ? '本次熟练度' : '下次复习 · FSRS'}</small>
         {suggested && <small>AI 建议 · {suggested === 'again' ? '重来' : '良好'}</small>}

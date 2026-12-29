@@ -1,3 +1,4 @@
+import { useView } from './store'
 import { DraftList } from './DraftList'
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Upload } from 'lucide-react'
@@ -5,6 +6,8 @@ import { splitText, type Section, type Source } from '../shared/document'
 import { parseFile } from './parse'
 
 export function ImportDialog({ close }: { close: () => void }) {
+  const settingsOpen = useView(state => state.settingsOpen)
+  const [service, setService] = useState<string>()
   const dialog = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [existing, setExisting] = useState<Pick<Source, 'id' | 'title'>[]>([])
@@ -17,6 +20,15 @@ export function ImportDialog({ close }: { close: () => void }) {
     dialog.current?.showModal()
     void window.remna.documents().then(setExisting).catch(() => setMessage('无法读取本地资料'))
   }, [])
+
+  useEffect(() => {
+    if (settingsOpen) return
+    let active = true
+    void window.remna.settings('text').then(({ base, model }) => {
+      if (active) setService(base ? model + '（' + new URL(base).host + '）' : '')
+    }).catch(() => { if (active) setService('') })
+    return () => { active = false }
+  }, [settingsOpen])
 
   async function load(read: () => Promise<Source>, message = '') {
     setBusy(true)
@@ -54,10 +66,14 @@ export function ImportDialog({ close }: { close: () => void }) {
             </section>)}
           </div>
         </details>
-        <DraftList source={source} close={close} />
+        <DraftList source={source} service={service ?? ''} close={close} />
         <button onClick={() => { setSource(undefined); setMessage('') }}>返回资料列表</button>
       </> : <>
         <small>导入笔记或粘贴文本，AI 将生成卡片草稿。核对并确认后才会加入卡库。</small>
+        {service === '' && <div className="row setup-note">
+          <small>可以先预览资料，生成卡片需要文本模型。</small>
+          <button onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
+        </div>}
         <input hidden ref={file} type="file" aria-label="选择资料文件" accept=".md,.markdown,.txt,.pdf"
           onChange={event => {
             const selected = event.target.files?.[0]

@@ -4,9 +4,8 @@ import { change, navigate, useView } from './store'
 
 interface Row extends Draft { selected: boolean }
 
-export function DraftList({ source, close }: { source: Source; close: () => void }) {
-  const { library, deckId, settingsOpen } = useView()
-  const [service, setService] = useState('')
+export function DraftList({ source, service, close }: { source: Source; service: string; close: () => void }) {
+  const { library, deckId } = useView()
   const [rows, setRows] = useState<Row[]>([])
   const [completed, setCompleted] = useState(0)
   const [preferred, setPreferred] = useState(deckId ?? '')
@@ -30,15 +29,6 @@ export function DraftList({ source, close }: { source: Source; close: () => void
       run.current = null
     }
   }, [source.id])
-
-  useEffect(() => {
-    if (settingsOpen) return
-    let active = true
-    void window.remna.settings('text').then(({ base, model }) => {
-      if (active) setService(base ? model + '（' + new URL(base).host + '）' : '')
-    }).catch(() => { if (active) setService('') })
-    return () => { active = false }
-  }, [settingsOpen])
 
   async function generate() {
     if (run.current) return

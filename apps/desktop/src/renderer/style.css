@@ -89,6 +89,16 @@ dialog p { overflow-wrap: anywhere; }
 dialog.wide { width: min(560px, 92vw); max-height: 94vh; }
 textarea { resize: vertical; min-height: 64px; }
 .study { max-width: 660px; margin: 0 auto; }
+.study-bar { margin-inline: -7px; }
+.study-bar button { font-size: 12px; }
+.flash .toolbar { flex: none; }
+.study:not(.revealed) .flash { min-height: clamp(244px, 39vh, 308px); }
+.study .outline-btn { padding: 6px 15px; border-radius: 8px; }
+.study .outline-btn:enabled:hover { background: var(--rail); }
+.model-hint { display: flex; align-items: center; justify-content: center; margin-top: 9px; }
+.setup-note { padding: 4px 8px 4px 12px; border-radius: 8px; background: var(--rail); }
+.setup-note button { flex-shrink: 0; }
+.setup-note button, .model-hint button { font-size: 12px; padding-inline: 7px; color: var(--accent); }
 .flash { display: flex; flex-direction: column; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 3px 12px #00000004; padding: 18px 26px; min-height: 308px; margin-top: 14px; }
 .question { display: grid; place-items: center; flex: 1; padding: 30px 0; }
 .question h1 { font-size: clamp(20px, 2.4vw, 26px); text-align: center; }
@@ -127,7 +137,26 @@ button.outline-btn { border: 1px solid var(--line); background: var(--paper); }
 input[type=checkbox] { width: 16px; height: 16px; }
 .feedback { border-top: 1px solid var(--line); padding-top: 16px; }
 .answer-box { margin-top: 16px; background: var(--paper); padding: 15px; border: 1px solid var(--line); border-radius: 14px; }
-.answer-box textarea { background: transparent; resize: vertical; border: none; margin-bottom: 10px; }
+.answer-box textarea {
+  display: block;
+  background: transparent;
+  resize: none;
+  border: none;
+  padding: 3px;
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+.answer-box textarea::placeholder { color: var(--muted); }
+.answer-box .quiet { color: var(--ink); }
+.answer-box .primary { padding: 9px 16px; }
+@media (max-height: 650px) {
+  .content:has(.study) { padding-block: 12px; }
+  .study:not(.revealed) .flash { margin-top: 7px; min-height: clamp(176px, 38vh, 238px); padding: 12px 18px; }
+  .question { padding: 12px 0; }
+  .answer-box { margin-top: 10px; padding: 10px 13px; }
+  .answer-box textarea { height: 62px; min-height: 0; margin-bottom: 5px; }
+  .model-hint { margin-top: 3px; }
+}
 .recording { color: light-dark(#ac2724, #f39591); }
 .answer-box .row { flex-wrap: wrap; }
 .answer-box .toolbar { flex-wrap: wrap; }
