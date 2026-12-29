@@ -5,6 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from uuid import uuid4
 
 from backend.server import MAX_FRAME
 
@@ -107,6 +108,36 @@ class BackendTest(unittest.TestCase):
         self.call("review.confirm", **action)
         self.assertTrue(self.call("review.confirm", **action)["replayed"])
         self.assertEqual(self.call("library.list")["cards"][0]["dueAt"], preview["choices"][1]["dueAt"])
+
+    def test_document_upload(self):
+        self.connect()
+        token = str(uuid4())
+        upload = self.directory / "migration-v2" / (token + ".upload")
+        upload.write_bytes("中文\r\n\r\nnotes".encode())
+        params = {"title": "资料", "format": "md", "token": token}
+        doc = self.call("document.import", **params)
+        self.assertFalse(upload.exists())
+        self.reject("document.import", **params)
+        self.reject("document.import", title="bad", format="md", token="../file")
+        self.reject("document.import", path="/example")
+        self.reject("draft.save", documentId=doc["id"])
+        self.assertEqual(self.call("draft.list", documentId=doc["id"])["completed"], 0)
+        self.assertEqual(self.call("document.get", id=doc["id"])["sections"][0]["text"], "中文\n\nnotes")
+        upload.write_bytes(b"private-pdf-data")
+        self.reject("document.import", title="bad", token=token, format="pdf")
+        self.assertFalse(upload.exists())
+        with upload.open("wb") as out:
+            out.truncate(50000001)
+        self.reject("document.import", **params)
+        original = self.directory / "unrelated"
+        original.write_text("private")
+        upload.symlink_to(original)
+        self.reject("document.import", **params)
+        self.assertEqual(original.read_text(), "private")
+        self.assertEqual(len(self.call("document.list")), 1)
+        self.call("shutdown")
+        self.assertEqual(self.child.wait(timeout=5), 0)
+        self.assertNotIn(b"private-pdf-data", self.child.stderr.read())
 
     def test_lifecycle(self):
         self.assertIn("error", self.request("health"))

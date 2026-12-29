@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -11,12 +11,21 @@ import { candidates, model } from './scheduler'
 import { startBackend } from './sidecar/backend'
 import { agentCommand } from './sidecar/transport'
 import { createPythonAgent } from './sidecar/client'
+import { parseFile } from '../renderer/parse'
 import { splitText } from '../shared/document'
 import { dueCards, practiceCards } from '../shared/queue'
 import sample from '../../../../tests/fixtures/agent-v1.json'
 import archive from '../../../../tests/fixtures/m7/remna-1.json'
 import schedule from '../../../../tests/fixtures/m7/fsrs.json'
 import taskTrace from '../../../../tests/fixtures/m7/task-trace.json'
+
+// Run the renderer's parser under Electron's Node ABI with PDF.js's Node worker.
+vi.mock('pdfjs-dist', () => import('pdfjs-dist/legacy/build/pdf.mjs'))
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: './pdf.worker.mjs' }))
+
+const v2Command = process.env.REMNA_TEST_BACKEND
+  ? { file: process.env.REMNA_TEST_BACKEND, args: [] }
+  : agentCommand(false, process.cwd())
 
 const clock = Date.parse('2026-12-15T23:59:30+08:00')
 const tables = ['decks', 'cards', 'memory_states', 'review_logs', 'practice_logs',
@@ -141,7 +150,7 @@ test.each([
     const body = exportBody(library, name)
     expect(body).toStrictEqual(archive)
     if (exchange) {
-      const backend = await startBackend(agentCommand(false, process.cwd()), dir)
+      const backend = await startBackend(v2Command, dir)
       try {
         await backend.request('backup.restore', { confirm: true })
         // A missing v2 export must fail rather than silently reusing M7's input.
@@ -158,6 +167,116 @@ test.each([
     restored.close()
     library.close()
   }
+})
+
+test('8F · 直接打开 M7 旧库，保留空段、已确认引文和未选草稿', async () => {
+  const root = join(dir, 'migration-v2')
+  mkdirSync(root)
+  const file = join(root, 'remna.sqlite')
+  const m7 = openLibrary(file)
+  let documentId: string
+  let accepted: string
+  let pending: string
+  try {
+    const { source } = m7.documents.add({ title: 'Notes', sections: splitText('a'.repeat(3800) + '\n\n原文') })
+    documentId = source.id
+    m7.drafts.save(documentId, 0, [])
+    m7.drafts.save(documentId, 1, ['一', '二'].map(front => ({ front, back: '答案', quote: '原文', category: '学习' })))
+    const [first, second] = m7.drafts.batch(documentId).cards
+    pending = second.id
+    accepted = m7.write({ op: 'accept', documentId, cards: [first] }).cards[0].id
+  } finally { m7.close() }
+  const backend = await startBackend(v2Command, dir)
+  try {
+    expect(await backend.request('draft.list', { documentId })).toMatchObject({
+      completed: 2, total: 1, cards: [{ id: pending, section: 1 }]
+    })
+    expect(await backend.request('card.citation', { cardId: accepted }))
+      .toEqual({ title: 'Notes', quote: '原文', location: '第 2 段起' })
+    const cards = [{ id: pending, category: '学习', front: '修改后的题目', back: '答案' }]
+    expect(await backend.request('draft.accept', { documentId, cards })).toEqual({ added: 1 })
+    expect(await backend.request('draft.accept', { documentId, cards })).toEqual({ added: 0 })
+  } finally { await backend.close() }
+  const reopened = openLibrary(file)
+  try {
+    expect(reopened.read().cards.map(card => card.front)).toEqual(['一', '修改后的题目'])
+    expect(reopened.drafts.batch(documentId)).toEqual({ completed: 2, cards: [] })
+  } finally { reopened.close() }
+})
+
+test('8F · 文本分段、UTF-16 边界和重复导入与 M7 相同', async () => {
+  const library = openLibrary(join(dir, 'documents.sqlite'))
+  try {
+    const backend = await startBackend(v2Command, dir)
+    try {
+      const samples = [
+        '\uFEFF Redis 📚\r\nRDB 保存快照。\r\n \r\nAOF "写入" \\ log\r\n',
+        '长'.repeat(3799) + '📚' + 'x'.repeat(3800) + '\r\n\r\n末段',
+        'A'.repeat(3798) + '📚\n\n下一段'
+      ]
+      for (const text of samples) {
+        const title = 'Redis 笔记'
+        const { source } = library.documents.add({ title, sections: splitText(text) })
+        const { id } = source
+        expect(await backend.request('document.import', { title, text })).toMatchObject({ id, existing: false })
+        const duplicate = { title: '另一份笔记', text: text.replaceAll('\r\n', '\n') }
+        expect(library.documents.add({ title: duplicate.title, sections: splitText(duplicate.text) }))
+          .toEqual({ source, existing: true })
+        expect(await backend.request('document.import', duplicate)).toMatchObject({ id, existing: true })
+        expect(await backend.request('document.get', { id })).toMatchObject(source)
+      }
+    } finally { await backend.close() }
+  } finally { library.close() }
+})
+
+// An ASCII-only PDF makes offsets and stream lengths identical in bytes and characters.
+function twoPagePdf() {
+  const page = (content: number) =>
+    `<< /Type /Page /Parent 2 0 R /Contents ${content} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> >>`
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>',
+    page(6), page(7),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ...['RDB snapshot', 'AOF commands'].map(text => {
+      const stream = `BT /F1 14 Tf 72 720 Td (${text}) Tj ET\n`
+      return `<< /Length ${stream.length} >>\nstream\n${stream}endstream`
+    })
+  ]
+  let pdf = '%PDF-1.4\n'
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  objects.forEach((object, i) => {
+    xref += `${String(pdf.length).padStart(10, '0')} 00000 n \n`
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`
+  })
+  return pdf + xref + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`
+}
+
+test('8F · 两页 PDF 的 Python 导入与 M7 PDF.js 的页码、文字和文档 ID 一致', async () => {
+  const pdf = twoPagePdf()
+  const title = 'Redis.pdf'
+  const sections = await parseFile(new File([pdf], title))
+  expect(sections).toEqual([
+    { location: '第 1 页', text: 'RDB snapshot' },
+    { location: '第 2 页', text: 'AOF commands' }
+  ])
+  const library = openLibrary(join(dir, 'pdf.sqlite'))
+  try {
+    const { source } = library.documents.add({ title, sections })
+    const backend = await startBackend(v2Command, dir)
+    try {
+      const token = crypto.randomUUID()
+      writeFileSync(join(dir, 'migration-v2', token + '.upload'), pdf, { flag: 'wx', mode: 0o600 })
+      const mismatch = await backend.request('document.import', { title, token, format: 'pdf', expectedId: '0'.repeat(64) })
+      expect(mismatch).toMatchObject({ id: source.id, requiresConfirmation: true, sample: [sections[0]] })
+      expect(await backend.request('document.list')).toEqual([])
+      const approved = crypto.randomUUID()
+      writeFileSync(join(dir, 'migration-v2', approved + '.upload'), pdf, { flag: 'wx', mode: 0o600 })
+      const result = await backend.request('document.import', { title, token: approved, format: 'pdf', expectedId: source.id })
+      expect(result).toMatchObject({ id: source.id, existing: false })
+      expect(await backend.request('document.get', { id: source.id })).toMatchObject(source)
+    } finally { await backend.close() }
+  } finally { library.close() }
 })
 
 test('M7 · 真实 Python 循环、空段提交、引文错误后重启续跑、单卡批改', async () => {

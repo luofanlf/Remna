@@ -21,6 +21,8 @@
 
 8E `review.preview` 返回冻结时间、背面和四档候选。`review.confirm` 接受 `attempt`、`grade` 和可选 `result`，`practice.record` 还需要卡片引用。重复确认返回 `replayed`，相同尝试的冲突内容被拒绝。恢复后未提交的预览作废。
 
+8F `document.import` 接收 `title` 与 `text`，或 `title`、`format`、`token`。文件仅从隔离目录的 `<UUID>.upload` 读取一次，拒绝链接，限 50,000,000 字节。PDF 首次导入或提供的 `expectedId` 不匹配时返回 `requiresConfirmation=true`、候选 ID 和样段，不写入。核对后重新提供文件及确认的 `expectedId`。相同 ID 复用历史分段和进度。`document.list/get`、`draft.list` 分页读取，`card.citation` 按卡片取引文。分段保存仅供 Python 内部调用，`draft.accept` 接收 `documentId` 与用户审核的 `cards`。
+
 ### 建议接口
 
 | 方向 | 方法示例 | 输入与约束 |

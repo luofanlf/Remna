@@ -3,6 +3,7 @@ import gzip
 from hashlib import sha256
 import json
 
+from .documents import validate_sources
 from .errors import require
 from .store import atomic_file, regular, TABLES, transaction, verify
 from .schema import MIGRATIONS
@@ -65,13 +66,7 @@ def replace(db, data):
                     require(isinstance(value, str))
                 values.append(value)
             db.execute(sql, values)
-    for row in db.execute("SELECT id,sections FROM documents"):
-        sections = json.loads(row["sections"])
-        require(isinstance(sections, list) and sections)
-        require(sha256(row["sections"].encode()).hexdigest() == row["id"])
-        for section in sections:
-            require(isinstance(section, dict) and isinstance(section.get("text"), str)
-                    and isinstance(section.get("location"), str))
+    validate_sources(db)
     for row in db.execute("SELECT model,state,due_at FROM memory_states"):
         require(row["model"] == MODEL)
         parse_state(row["state"], row["due_at"])

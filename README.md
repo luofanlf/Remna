@@ -2,7 +2,7 @@
 
 Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。用户导入自己的笔记，确认 AI 生成的卡片，用语音或文字回忆答案，再根据批改反馈选择下次复习时间。
 
-**M8 正在隔离目录分阶段迁移，应用仍运行 M7。** M8 将把 Electron 收窄为薄客户端，由随应用启动的 Python 本地后端统一管理卡库、FSRS、资料、备份、模型和 Agent。先在隔离库演练，再一次性交接正式库。下文开发命令和使用说明对应当前实现。已验证结果见[交付记录](docs/delivery.md)。
+**M8 已在隔离目录完成 8B–8F，桌面应用仍运行 M7。** M8 将把 Electron 收窄为薄客户端，由随应用启动的 Python 本地后端统一管理卡库、FSRS、资料、备份、模型和 Agent。先在隔离库演练，再一次性交接正式库。下文开发命令和使用说明对应当前实现。已验证结果见[交付记录](docs/delivery.md)。
 
 ## 开发文档
 
@@ -28,6 +28,12 @@ pnpm dev
 
 制卡和批改首次使用时启动 Python 伴随进程。开发模式默认使用 /usr/bin/python3，需 Python 3.9 或以上版本，可用 `REMNA_PYTHON` 指定解释器绝对路径。无需安装运行时依赖。浏览、自评、加练和语音转写可独立使用。
 
+v2 迁移测试需要先将[固定版本的 PDF 依赖](apps/agent/requirements-pdf.txt)装入隔离目录，首次准备时在仓库根目录执行以下命令。开发版 v2 使用隔离解释器，只在导入 PDF 时加载这些包。打包脚本自动安装依赖。
+
+```sh
+python3 -m pip install --target apps/agent/dist/pdf -r apps/agent/requirements-pdf.txt
+```
+
 退出开发窗口后可在仓库根目录执行下列检查。端到端测试需要可用的 macOS 图形会话。
 
 ```sh
@@ -40,6 +46,14 @@ pnpm e2e
 ```
 
 `pnpm test:migration` 用 Electron 内置的 Node 加载实际的 SQLite 驱动，在临时目录回放[迁移基线](docs/delivery.md)。不启动窗口，不读取日常卡库，不连接真实模型。固定样例仅供比较，测试不会改写它们。
+
+以下命令额外验证打包的 Python 子进程，可在 Apple Silicon Mac 上运行。
+
+```sh
+sh apps/desktop/scripts/sidecar.sh
+REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" python3 -B -m unittest discover -s apps/agent -p test_backend.py
+REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm test:migration
+```
 
 ## 本机安装与打包
 

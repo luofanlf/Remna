@@ -10,6 +10,8 @@ import uuid
 
 from .backup import Backup, unique_object
 from .store import Store
+from .documents import Documents
+from .drafts import Drafts
 from .library import Library
 from .reviews import Reviews
 from .errors import Failure, check, require
@@ -59,6 +61,11 @@ class Backend:
         self.methods.update({"review.preview": self.reviews.preview,
                              "review.confirm": self.reviews.confirm,
                              "practice.record": self.reviews.practice})
+        documents = Documents(self.store)
+        drafts = Drafts(self.store.db)
+        self.methods.update({"document.import": documents.add, "document.list": documents.list,
+                             "document.get": documents.get, "draft.list": drafts.list,
+                             "draft.accept": drafts.accept, "card.citation": drafts.citation})
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,
                 "methods": sorted(self.methods)}
