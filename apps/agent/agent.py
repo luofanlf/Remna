@@ -162,13 +162,14 @@ def serve():
 if __name__ == "__main__":
     try:
         if sys.argv[1:]:
-            if len(sys.argv) != 4 or sys.argv[1:3] != ["--backend-v2", "--data-dir"]:
+            if (len(sys.argv) < 4 or sys.argv[1:3] != ["--backend-v2", "--data-dir"]
+                    or sys.argv[4:] not in ([], ["--credentials-fd", "3"])):
                 sys.exit(2)
             if not getattr(sys, "frozen", False):
                 from pathlib import Path
                 sys.path.insert(0, str(Path(__file__).resolve().parent))
             from backend.server import run
-            run(sys.argv[3])
+            run(sys.argv[3], 3 if len(sys.argv) == 6 else None)
         else:
             serve()
     except Exception:

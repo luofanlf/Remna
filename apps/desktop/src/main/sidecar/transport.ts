@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
+import { Duplex } from 'node:stream'
 import { z } from 'zod'
 import { TaskError } from '../task-error'
 
@@ -33,11 +34,17 @@ interface Pending {
   responding: boolean
 }
 
-export function openRpcTransport(command: Command, rpcError: (code: number) => Error = unavailable) {
+export function openRpcTransport(command: Command, rpcError: (code: number) => Error = unavailable,
+  withCredentials = false) {
   if (!isAbsolute(command.file)) throw unavailable()
   const child = spawn(command.file, command.args, {
-    cwd: '/', env: { LANG: 'en_US.UTF-8' }, stdio: ['pipe', 'pipe', 'ignore']
+    cwd: '/', env: { LANG: 'en_US.UTF-8' }, stdio: withCredentials ? ['pipe', 'pipe', 'ignore', 'pipe'] : ['pipe', 'pipe', 'ignore']
   })
+  // Both stdio layouts always open pipes for stdin and stdout.
+  const stdin = child.stdin!
+  const stdout = child.stdout!
+  const credentials = child.stdio[3] instanceof Duplex ? child.stdio[3] : undefined
+  credentials?.on('error', () => credentials.destroy())
   const pending = new Map<string, Pending>()
   let stopped = false
   let buffer = Buffer.alloc(0)
@@ -47,14 +54,15 @@ export function openRpcTransport(command: Command, rpcError: (code: number) => E
     if (stopped) return
     stopped = true
     for (const rpc of pending.values()) rpc.finish(error)
-    child.stdin.destroy()
+    credentials?.destroy()
+    stdin.destroy()
     if (child.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }
   function send(fields: object) {
-    if (stopped || child.stdin.writableEnded) return
+    if (stopped || stdin.writableEnded) return
     const line = JSON.stringify({ jsonrpc: '2.0', ...fields })
     if (Buffer.byteLength(line) > maxFrame) return stop()
-    child.stdin.write(line + '\n')
+    stdin.write(line + '\n')
   }
 
   function receive(value: unknown) {
@@ -85,10 +93,10 @@ export function openRpcTransport(command: Command, rpcError: (code: number) => E
 
   child.on('error', () => stop())
   child.on('exit', () => stop())
-  child.stdin.on('error', () => stop())
-  child.stdout.on('error', () => stop())
-  child.stdout.on('end', () => stop())
-  child.stdout.on('data', (chunk: Buffer) => {
+  stdin.on('error', () => stop())
+  stdout.on('error', () => stop())
+  stdout.on('end', () => stop())
+  stdout.on('data', (chunk: Buffer) => {
     try {
       buffer = Buffer.concat([buffer, chunk])
       let end
@@ -135,11 +143,11 @@ export function openRpcTransport(command: Command, rpcError: (code: number) => E
   }
 
   return {
-    request, stop, get stopped() { return stopped },
+    credentials, request, stop, get stopped() { return stopped },
     async close(params: object = {}) {
       if (!stopped) {
         void request('shutdown', params, 1000).catch(() => stop())
-        child.stdin.end()
+        stdin.end()
         const timer = setTimeout(() => stop(), 1200)
         await closed
         clearTimeout(timer)

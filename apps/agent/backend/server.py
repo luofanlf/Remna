@@ -1,4 +1,5 @@
 """One private stdio connection, one isolated data directory, one writer."""
+import asyncio
 import fcntl
 import io
 import json
@@ -8,6 +9,8 @@ from pathlib import Path
 import sys
 import uuid
 
+from .credentials import NativeChannel, Settings
+from .operations import Operations
 from .backup import Backup, unique_object
 from .store import Store
 from .documents import Documents
@@ -33,9 +36,11 @@ def response(request_id, **fields):
 
 
 class Backend:
-    def __init__(self, root):
+    def __init__(self, root, credentials_fd=None):
         self.root = root
         self.instance = str(uuid.uuid4())
+        self.channel = NativeChannel(credentials_fd, self.instance) if credentials_fd is not None else None
+        self.operations = Operations(Settings(self.channel))
         self.ready = False
         self.store = None
         self.stopping = False
@@ -61,27 +66,33 @@ class Backend:
         self.methods.update({"review.preview": self.reviews.preview,
                              "review.confirm": self.reviews.confirm,
                              "practice.record": self.reviews.practice})
-        documents = Documents(self.store)
+        self.documents = documents = Documents(self.store)
         drafts = Drafts(self.store.db)
-        self.methods.update({"document.import": documents.add, "document.list": documents.list,
+        self.methods.update({"document.import": documents.import_source, "document.list": documents.list,
                              "document.get": documents.get, "draft.list": drafts.list,
                              "draft.accept": drafts.accept, "card.citation": drafts.citation})
+        self.methods.update(self.operations.methods())
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,
                 "methods": sorted(self.methods)}
 
-    def dispatch(self, method, params):
+    async def dispatch(self, method, params):
         if method == "initialize":
             return self.initialize(params)
         check(self.ready and params.pop("instanceId", None) == self.instance)
         if method not in self.methods:
             raise Failure(-32601, "Method not found")
-        result = self.methods[method](params)
         if method == "backup.restore":
+            check(not self.documents.importing)
+        result = self.methods[method](params)
+        if asyncio.iscoroutine(result):
+            result = await result
+        if method == "backup.restore":
+            self.operations.reset()
             self.reviews.pending.clear()
         return result
 
-    def handle(self, frame):
+    async def handle(self, frame):
         request_id = None
         try:
             try:
@@ -97,7 +108,7 @@ class Backend:
             # Reject escaped lone surrogates before they reach SQLite or a response.
             encode(data)
             request_id = data["id"]
-            reply = response(request_id, result=self.dispatch(data["method"], data["params"]))
+            reply = response(request_id, result=await self.dispatch(data["method"], data["params"]))
             if len(reply) > MAX_FRAME:
                 raise Failure(-32005, "Result too large")
             return reply
@@ -114,7 +125,42 @@ class Backend:
         return response(request_id, error=error)
 
 
-def run(directory):
+async def serve(workspace, credentials_fd):
+    app = Backend(workspace, credentials_fd)
+    source = sys.stdin.buffer
+    if isinstance(source, io.RawIOBase):
+        source = io.BufferedReader(source)
+    pending = set()
+
+    async def respond(frame):
+        reply = await app.handle(frame)
+        sys.stdout.buffer.write(reply + b"\n")
+        sys.stdout.buffer.flush()
+
+    try:
+        while not app.stopping:
+            frame = await asyncio.to_thread(source.readline, MAX_FRAME + 1)
+            if not frame or not frame.endswith(b"\n"):
+                break
+            if len(pending) >= 64:
+                break
+            job = asyncio.create_task(respond(frame))
+            pending.add(job)
+            job.add_done_callback(pending.discard)
+            # Dispatch control commands (notably shutdown) before blocking on stdin again.
+            await asyncio.sleep(0)
+    finally:
+        app.operations.reset()
+        for job in pending:
+            job.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        if app.channel:
+            app.channel.close()
+        if app.store:
+            app.store.db.close()
+
+
+def run(directory, credentials_fd=None):
     root = Path(directory)
     if not root.is_absolute() or not root.is_dir():
         raise ValueError
@@ -122,21 +168,8 @@ def run(directory):
     workspace = root.resolve() / "migration-v2"
     workspace.mkdir(mode=0o700, exist_ok=True)
     fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    app = None
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        app = Backend(workspace)
-        # Frozen builds can expose unbuffered FileIO. Avoid one syscall per byte.
-        source = sys.stdin.buffer
-        if isinstance(source, io.RawIOBase):
-            source = io.BufferedReader(source)
-        while not app.stopping:
-            frame = source.readline(MAX_FRAME + 1)
-            if not frame or not frame.endswith(b"\n"):
-                break
-            sys.stdout.buffer.write(app.handle(frame) + b"\n")
-            sys.stdout.buffer.flush()
+        asyncio.run(serve(workspace, credentials_fd))
     finally:
-        if app and app.store:
-            app.store.db.close()
         os.close(fd)

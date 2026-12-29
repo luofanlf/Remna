@@ -1,4 +1,5 @@
 """M7-compatible text sections, source identity and read-only document views."""
+import asyncio
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -130,7 +131,21 @@ class Documents:
     def __init__(self, store):
         self.db, self.root = store.db, store.root
 
+        self.importing = False
+
+    async def import_source(self, p):
+        check(not self.importing)
+        self.importing = True
+        try:
+            prepared = await asyncio.to_thread(self.prepare, p)
+            return self.store_source(p, prepared)
+        finally:
+            self.importing = False
+
     def add(self, p):
+        return self.store_source(p, self.prepare(p))
+
+    def prepare(self, p):
         sections = []
         if "text" in p:
             fields(p, "title text", "expectedId")
@@ -148,6 +163,10 @@ class Documents:
         title = text(p["title"], 512)
         raw = json.dumps(sections, separators=(",", ":"), ensure_ascii=False)
         key = sha256(raw.encode()).hexdigest()
+        return key, title, raw, sections
+
+    def store_source(self, p, prepared):
+        key, title, raw, sections = prepared
         existing = self.db.execute("SELECT title FROM documents WHERE id=?", (key,)).fetchone()
         expected = document_id(p["expectedId"]) if "expectedId" in p else None
         # PDF extractors can disagree. Require the previous or explicitly approved hash.

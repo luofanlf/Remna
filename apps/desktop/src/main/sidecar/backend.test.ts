@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -31,6 +31,26 @@ test('真实后端在独立目录启动、并发健康检查、退出后重新�
     await second.close()
   }
 })
+
+test('超过 RPC 单帧的资料通过临时文件导入，完成或失败后均清除', async () => {
+  const backend = await startBackend(command, dataDir)
+  const uploads = async () => (await readdir(join(dataDir, 'migration-v2'))).filter(name => name.endsWith('.upload'))
+  try {
+    const text = '资料'.repeat(800_000)
+    const data = Buffer.from(text)
+    expect(data.length).toBeGreaterThan(4 * 1024 * 1024)
+    await expect(backend.request('document.import', { title: '资料', text })).rejects.toThrow('文件导入')
+    const result = await backend.importDocument('资料', data, 'md')
+    expect(result).toMatchObject({ existing: false, requiresConfirmation: false, total: 422 })
+    expect(await backend.importDocument('资料', data, 'txt')).toMatchObject({ existing: true })
+    expect(await uploads()).toEqual([])
+    await expect(backend.importDocument('异常', Buffer.from([0xff]), 'txt')).rejects.toThrow()
+    expect(await uploads()).toEqual([])
+  } finally { await backend.close() }
+  // A stopped backend cannot consume the file. The client must still remove it.
+  await expect(backend.importDocument('退出', Buffer.from('资料'), 'txt')).rejects.toThrow('关闭')
+  expect(await uploads()).toEqual([])
+}, 15_000)
 
 function helper(script: string) {
   return { file: command.file, args: ['-I', '-B', '-S', '-c', `
