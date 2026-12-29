@@ -1,8 +1,10 @@
 import { backupDialog } from './backup-dialog'
+import { createRuntime } from './sidecar/runtime'
+import { agentCommand } from './sidecar/transport'
 import { createAgentTasks } from './agent-tasks'
 import { chat, transcribe, probe, save, service, settings } from './provider'
 import { z } from 'zod'
-import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { actionSchema, reference } from '../shared/library'
 import type { openLibrary } from './database'
 
@@ -24,10 +26,17 @@ export function registerLibrary(window: BrowserWindow, library: ReturnType<typeo
     check(event)
     return probe(update)
   })
+  const agent = createRuntime(process.env.REMNA_AGENT_RUNTIME,
+    agentCommand(app.isPackaged, app.isPackaged ? process.resourcesPath : app.getAppPath()))
   const tasks = createAgentTasks(library, chat, update => {
     if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
       window.webContents.send('agent:update', update)
     }
+  }, agent.runtime)
+  app.once('will-quit', event => {
+    event.preventDefault()
+    tasks.cancelAll()
+    void agent.close().finally(() => setImmediate(() => app.quit()))
   })
   window.once('closed', tasks.cancelAll)
   window.webContents.on('render-process-gone', tasks.cancelAll)
