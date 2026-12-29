@@ -1,6 +1,6 @@
 # 第二阶段 · 把 Agent 迁到 Python 伴随进程
 
-**状态**　迁移设计已完成，运行时代码仍使用第一阶段的 TypeScript 实现。基线为 `66a7af6`。以[开发计划 M7](plan.md)的勾选和[交付记录](delivery.md)为准。
+**状态**　已接入可替换运行时和标准流通信，默认使用 TypeScript。基线为 `66a7af6`。以[开发计划 M7](plan.md)的勾选和[交付记录](delivery.md)为准。
 
 ## Sidecar 在 Remna 里做什么
 
