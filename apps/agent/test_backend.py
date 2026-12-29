@@ -43,6 +43,44 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(reply["id"], "request")
         return reply
 
+    def connect(self):
+        self.instance = self.request("initialize", version=2)["result"]["instanceId"]
+
+    def call(self, method, **params):
+        reply = self.request(method, instanceId=self.instance, **params)
+        self.assertIn("result", reply)
+        return reply["result"]
+
+    def reject(self, method, **params):
+        self.assertIn("error", self.request(method, instanceId=self.instance, **params))
+
+    def test_library(self):
+        self.connect()
+        self.assertEqual(self.call("library.list")["total"], 0)
+        a = self.call("deck.create", name=" Demo ")["id"]
+        self.reject("deck.create", name="demo")
+        b = self.call("deck.create", name="two")["id"]
+        self.call("deck.rename", id=b, name="新分类")
+        card = self.call("card.create", deckId=a, front="问题", back="答案")
+        self.reject("card.create", deckId=a, front="📚" * 2001, back="答案")
+        self.reject("deck.delete", id=a)
+        self.reject("deck.delete", id=a, moveTo="unknown")
+        self.assertEqual(self.call("card.answer", **card), "答案")
+        self.call("deck.delete", id=a, moveTo=b)
+        self.reject("card.answer", **card)
+        self.reject("card.edit", **card, deckId=b, front="x", back="y")
+        row, = self.call("library.list", deckId=b)["cards"]
+        self.assertNotIn("back", row)
+        self.assertEqual(row["revision"], 2)
+        new = self.call("card.edit", id=row["id"], revision=2, deckId=b, front="x", back="y")
+        self.assertEqual(self.call("card.answer", **new), "y")
+        self.assertEqual(self.call("review.queue")["due"], 1)
+        self.reject("review.queue", now=1)
+        self.reject("card.delete", **card)
+        self.call("card.delete", **new)
+        self.call("deck.delete", id=b)
+        self.assertEqual(self.call("practice.queue")["cards"], [])
+
     def test_lifecycle(self):
         self.assertIn("error", self.request("health"))
         self.assertIn("error", self.request("initialize", version=1))

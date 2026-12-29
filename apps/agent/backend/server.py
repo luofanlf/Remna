@@ -10,6 +10,7 @@ import uuid
 
 from .backup import Backup, unique_object
 from .store import Store
+from .library import Library
 from .errors import Failure, check, require
 
 MAX_FRAME = 4 * 1024 * 1024
@@ -52,6 +53,7 @@ class Backend:
         backup = Backup(self.store)
         self.methods.update({"storage.snapshot": self.store.snapshot,
                              "backup.export": backup.export, "backup.restore": backup.restore})
+        self.methods.update(Library(self.store.db).methods())
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,
                 "methods": sorted(self.methods)}

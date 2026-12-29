@@ -17,6 +17,8 @@
 
 8C 握手校验版本后打开隔离库。`storage.snapshot` 校验独立 SQLite 副本，旧库升级前自动保留对应版本副本。`backup.export` 和 `backup.restore` 仅使用隔离区内 `library.remna`，恢复要求 `confirm=true`，提交前写入 `recovery.remna`。正式库交接与授权文件选择留待 8I–8J。
 
+8D 已开放 `library.list`、`deck.create/rename/delete`、`card.create/edit/delete/answer`、`review.queue`、`practice.queue`。非空分类通过 `deck.delete` 的 `moveTo` 事务迁移，编辑与读取背面须带 `id` 和 `revision`。列表及正式队列支持分类筛选和 `offset/limit`，返回后端时间、计数及下一到期时间。
+
 ### 建议接口
 
 | 方向 | 方法示例 | 输入与约束 |
