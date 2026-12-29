@@ -26,7 +26,7 @@ export const useView = create<View>(() => ({
 export async function change(action: LibraryAction) {
   try {
     const library = await window.remna.library(action)
-    useView.setState(previous => {
+    const apply = () => useView.setState(previous => {
       const active = library.decks.find(deck => deck.id === previous.deckId)
       const created = action.op === 'createDeck' ? library.decks.find(deck => deck.name === action.name) : null
       const deckId = created?.id ?? active?.id ?? null
@@ -42,6 +42,11 @@ export async function change(action: LibraryAction) {
         : null
       return { library, selected, deckId, today, practice: null }
     })
+    // Only snapshot the card after a successful save. Never wait for animation to finish.
+    if ((action.op === 'rate' || action.op === 'practice') && document.startViewTransition &&
+      document.visibilityState === 'visible' && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      await document.startViewTransition(apply).updateCallbackDone
+    } else apply()
   } catch (error) {
     throw String(error).split('Error: ').pop()
   }

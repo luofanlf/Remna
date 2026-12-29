@@ -86,8 +86,9 @@ export function PageTurn({ children, disabled, turning, reveal, finish }: Props)
       animate(1, duration)
     } else if (disabled) {
       drag.current = null
-      animate(0, 140)
-    }
+      // Hold the released corner while the answer is loading.
+      cancelAnimationFrame(frame.current)
+    } else if (position.current) animate(0, 140)
   }, [turning, disabled])
 
   function hover(raised: boolean) {

@@ -46,7 +46,16 @@ test('书角轻拖回弹，拖动翻面后手动评级，减少动态效果时�
     await expect(page.locator('.ratings')).toBeVisible()
     await expect(page.locator('.page-turn')).toHaveCount(0)
     await expect(button('今日复习 2')).toBeVisible()
+    const arrived = page.evaluate(() => new Promise<void>(resolve => {
+      function onEnd(event: AnimationEvent) {
+        if (event.animationName !== 'card-in') return
+        document.removeEventListener('animationend', onEnd)
+        resolve()
+      }
+      document.addEventListener('animationend', onEnd)
+    }))
     await page.getByRole('button', { name: /^良好/ }).click()
+    await arrived
     await expect(button('今日复习 1')).toBeVisible()
     await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
     await corner.click()

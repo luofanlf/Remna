@@ -104,7 +104,18 @@ textarea { resize: vertical; min-height: 64px; }
 .question h1 { font-size: clamp(20px, 2.4vw, 26px); text-align: center; }
 .flash :is(h1, h2, p) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .flash p { line-height: 1.85; margin: 6px 0 16px; }
-.flash { position: relative; }
+.flash { position: relative; view-transition-name: study-card; }
+:root { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(study-card) { animation: none; }
+::view-transition-old(study-card) { animation: card-away 150ms ease-in both; }
+::view-transition-new(study-card) { animation: card-in 190ms 35ms ease-out both; }
+@keyframes card-away {
+  to { opacity: 0; transform: translate(-18px, -12px) rotate(-1deg); }
+}
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(16px); }
+}
 .study:not(.revealed) .flash { padding: 0; overflow: clip; }
 .page-turn {
   --fold-edge: light-dark(#acafb7, #17171a);
