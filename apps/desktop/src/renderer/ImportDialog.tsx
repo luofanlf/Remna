@@ -2,8 +2,7 @@ import { useView } from './store'
 import { DraftList } from './DraftList'
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Upload } from 'lucide-react'
-import { splitText, type DocumentFormat, type DocumentImport, type Section, type Source } from '../shared/document'
-import { parseFile } from './parse'
+import type { DocumentFormat, DocumentImport, Source } from '../shared/document'
 
 export function ImportDialog({ close }: { close: () => void }) {
   const settingsOpen = useView(state => state.settingsOpen)
@@ -44,15 +43,8 @@ export function ImportDialog({ close }: { close: () => void }) {
     }
   }
 
-  async function add(title: string, sections: Section[]) {
-    if (!sections.length) throw new Error('未提取到文字，请使用文本型 PDF 或粘贴内容')
-    const result = await window.remna.addDocument({ title, sections })
-    setMessage(result.existing ? '已找到相同内容，使用已有资料' : '已保存到本机')
-    setExisting(await window.remna.documents())
-    return result.source
-  }
-
   async function upload(title: string, bytes: Uint8Array, format: DocumentFormat, pdf?: File, expectedId?: string) {
+    if (bytes.byteLength > 50_000_000) throw new Error('请选择 50 MB 以内的资料')
     const result = await window.remna.importDocument(title, bytes, format, expectedId)
     if (result.requiresConfirmation) {
       if (!pdf) throw new Error('资料内容发生变化，请重新选择文件')
@@ -67,7 +59,6 @@ export function ImportDialog({ close }: { close: () => void }) {
   }
 
   async function importFile(file: File, expectedId?: string) {
-    if (!window.remna.v2) return add(file.name, await parseFile(file))
     if (file.size > 50_000_000) throw new Error('请选择 50 MB 以内的文件')
     const format = file.name.split('.').pop()?.toLowerCase()
     if (format !== 'txt' && format !== 'md' && format !== 'markdown' && format !== 'pdf')
@@ -76,10 +67,8 @@ export function ImportDialog({ close }: { close: () => void }) {
   }
 
   function importPaste() {
-    const title = Array.from(paste.trim().split('\n', 1)[0]).slice(0, 40).join('')
-    return window.remna.v2
-      ? upload(title, new TextEncoder().encode(paste), 'txt')
-      : add(title, splitText(paste))
+    const title = Array.from(paste.trim().slice(0, 80).split('\n', 1)[0]).slice(0, 40).join('')
+    return upload(title, new TextEncoder().encode(paste), 'txt')
   }
 
   return <dialog ref={dialog} onCancel={close} className="wide" aria-label="AI 制卡">

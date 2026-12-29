@@ -68,7 +68,7 @@ function metadata(value: z.infer<typeof stored>) {
 }
 
 export function attachCredentials(pipe: Duplex, dataDir: string, instanceId: string, storage: NativeStorage) {
-  const path = (kind: Kind) => join(dataDir, 'migration-v2', kind + '-model.json')
+  const path = (kind: Kind) => join(dataDir, kind + '-model.json')
   const grants = new Map<string, {
     kind: Kind; purpose: 'save' | 'probe'; base: string; model: string; version: string; key: string
     expires: number; timer: NodeJS.Timeout

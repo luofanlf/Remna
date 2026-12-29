@@ -34,7 +34,7 @@ test('真实后端在独立目录启动、并发健康检查、退出后重新�
 
 test('超过 RPC 单帧的资料通过临时文件导入，完成或失败后均清除', async () => {
   const backend = await startBackend(command, dataDir)
-  const uploads = async () => (await readdir(join(dataDir, 'migration-v2'))).filter(name => name.endsWith('.upload'))
+  const uploads = async () => (await readdir(join(dataDir, '.remna-transfer'))).filter(name => name.endsWith('.upload'))
   try {
     const text = '资料'.repeat(800_000)
     const data = Buffer.from(text)
@@ -47,7 +47,7 @@ test('超过 RPC 单帧的资料通过临时文件导入，完成或失败后均
     await expect(backend.importDocument('异常', Buffer.from([0xff]), 'txt')).rejects.toThrow()
     expect(await uploads()).toEqual([])
   } finally { await backend.close() }
-  // A stopped backend cannot consume the file. The client must still remove it.
+  // Closing revokes access before a new transfer can be created.
   await expect(backend.importDocument('退出', Buffer.from('资料'), 'txt')).rejects.toThrow('关闭')
   expect(await uploads()).toEqual([])
 }, 15_000)

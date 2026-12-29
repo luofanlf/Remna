@@ -121,7 +121,7 @@ export function PageTurn({ children, disabled, turning, reveal, finish }: Props)
   const { width, height } = size
   const { edge, reflection, light, radius, flap } = fold(width, height, amount)
   const clip = `url(#${id}-edge)`
-  return <div ref={page} className="page-turn" inert={turning}>
+  return <div ref={page} className="page-turn" inert={turning} aria-hidden={turning}>
     <div className="page-face" style={{ clipPath: width ? clip : undefined }}>
       <div className="sheet-content" style={{ transform: `translate(${-amount * 19}px, ${-amount * 6}px) rotate(${-amount * 2}deg)` }}>
         {children}

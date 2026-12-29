@@ -1,12 +1,14 @@
-"""SQLite ownership and migration for the isolated local backend."""
+"""SQLite ownership and migration for the local backend."""
 from contextlib import closing, contextmanager
 import os
+import shutil
 import sqlite3
 import stat
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from uuid import uuid4
 
-from .errors import check, require
+from .errors import Failure, check, require
 from .schema import MIGRATIONS
 
 TABLES = ("decks", "cards", "memory_states", "review_logs", "practice_logs",
@@ -66,48 +68,110 @@ def verify(db, version):
         check(schema(db) == schema(reference))
 
 
+def compare(db, copy, version):
+    counts = {}
+    for table in TABLES[:TABLE_COUNTS[version]]:
+        order = "1,2" if table == "completed_sections" else "1"
+        sql = f"SELECT * FROM {table} ORDER BY {order}"
+        rows = copy.execute(sql)
+        counts[table] = 0
+        for row in db.execute(sql):
+            other = rows.fetchone()
+            check(other is not None and tuple(row) == tuple(other))
+            counts[table] += 1
+        check(rows.fetchone() is None)
+    return counts
+
+
 def snapshot(db, target, version):
     verify(db, version)
-    counts = {}
     with atomic_file(target) as temp:
         with closing(sqlite3.connect(temp.name)) as copy:
             db.backup(copy)
             copy.execute("PRAGMA journal_mode=DELETE")
         with closing(sqlite3.connect(Path(temp.name).as_uri() + "?mode=ro", uri=True)) as copy:
             verify(copy, version)
-            for table in TABLES[:TABLE_COUNTS[version]]:
-                order = "1,2" if table == "completed_sections" else "1"
-                sql = f"SELECT * FROM {table} ORDER BY {order}"
-                rows = copy.execute(sql)
-                counts[table] = 0
-                for row in db.execute(sql):
-                    check(tuple(row) == rows.fetchone())
-                    counts[table] += 1
-                check(rows.fetchone() is None)
+            counts = compare(db, copy, version)
     return {"version": version, "counts": counts}
+
+
+def connect(path, mode):
+    db = sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True,
+                         timeout=1, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    return db
+
+
+def handoff(path):
+    # The profile lock excludes other backends. SQLite must also exclude older
+    # clients that don't know about that lock, including WAL readers.
+    from .backup import validate_contents
+    root = path.parent
+    with closing(connect(path, "rw")) as db:
+        db.execute("PRAGMA locking_mode=EXCLUSIVE")
+        db.execute("BEGIN EXCLUSIVE")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        db.commit()  # EXCLUSIVE mode keeps the file locked across the backup.
+        check(1 <= version <= len(MIGRATIONS))
+        size = db.execute("PRAGMA page_count").fetchone()[0] * db.execute("PRAGMA page_size").fetchone()[0]
+        if shutil.disk_usage(root).free < 3 * size:
+            raise Failure(-32020, "Insufficient space for migration")
+        recovery = root / f"before-v{version}.sqlite"
+        if os.path.lexists(recovery):
+            recovery = root / f"before-v{version}-{uuid4()}.sqlite"
+        snapshot(db, recovery, version)
+        with TemporaryDirectory(dir=root) as folder:
+            trial = Path(folder) / "trial.sqlite"
+            shutil.copyfile(recovery, trial)
+            with closing(connect(trial, "rw")) as copy:
+                with transaction(copy):
+                    migrate(copy, version)
+                    validate_contents(copy)
+                check(db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal")
+                with transaction(db):
+                    migrate(db, version)
+                    validate_contents(db)
+                    compare(db, copy, len(MIGRATIONS))
 
 
 class Store:
     def __init__(self, root):
         self.root = root
         path = root / "remna.sqlite"
+        marker = root / "backend-v2.ready"
+        ready = os.path.lexists(marker)
+        if ready:
+            check(regular(marker) == 2 and marker.read_bytes() == b"2\n")
         for suffix in ("", "-wal", "-shm", "-journal"):
             candidate = root / (path.name + suffix)
             if os.path.lexists(candidate):
                 size = regular(candidate)
                 check(path.exists() and (suffix or size > 0))
-        self.db = db = sqlite3.connect(path, isolation_level=None)
-        db.row_factory = sqlite3.Row
+        fresh = not path.exists()
+        if fresh:
+            check(not ready and not any(root.glob("before-*.sqlite"))
+                  and not any(root.glob("before-restore-*.remna"))
+                  and not any(os.path.lexists(root / name) for name in
+                              ("text-model.json", "speech-model.json", "snapshot.sqlite")))
+        self.transfer = root / ".remna-transfer"
+        self.transfer.mkdir(mode=0o700, exist_ok=True)
+        mode = self.transfer.lstat().st_mode
+        check(stat.S_ISDIR(mode) and not mode & 0o077)
+        if fresh:
+            with atomic_file(path) as temp:
+                with closing(connect(Path(temp.name), "rw")) as db, transaction(db):
+                    migrate(db, 0)
+                    verify(db, len(MIGRATIONS))
+        elif not ready:
+            handoff(path)
+        self.db = db = connect(path, "rw")
         try:
-            db.execute("PRAGMA foreign_keys=ON")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            check(0 <= version <= len(MIGRATIONS))
-            if version < len(MIGRATIONS) and path.stat().st_size:
-                snapshot(db, root / f"before-v{version}.sqlite", version)
+            verify(db, len(MIGRATIONS))
             check(db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal")
-            with transaction(db):
-                migrate(db, version)
-                verify(db, len(MIGRATIONS))
+            if not ready:
+                with atomic_file(marker) as temp:
+                    temp.write(b"2\n")
         except BaseException:
             db.close()
             raise

@@ -10,8 +10,7 @@ from backend.backup import capture
 from backend.errors import Failure
 from backend.inputs import new_id
 from backend.server import Backend
-from test_agent import SAMPLES
-from test_core import answer, batch, tool
+from test_core import SAMPLES, answer, batch, tool
 from test_provider import Native
 
 
@@ -58,6 +57,13 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
                 return state
             await asyncio.sleep(0.002)
         self.fail("missing terminal state")
+
+    async def test_untrusted_input_rejected_before_start(self):
+        for args in ({**self.grade, "path": "/file"}, {**self.grade, "response": "答" * 20001},
+                     {**self.generate, "section": {}}, {**self.generate, "instruction": "文" * 501}):
+            with self.assertRaises(Failure):
+                await self.start(args)
+        self.assertEqual(self.events, [])
 
     async def test_grade_and_stale_feedback(self):
         before = capture(self.db)

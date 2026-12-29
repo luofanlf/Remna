@@ -2,6 +2,7 @@
 import gzip
 from hashlib import sha256
 import json
+from uuid import uuid4
 
 from .documents import validate_sources
 from .errors import require
@@ -66,6 +67,10 @@ def replace(db, data):
                     require(isinstance(value, str))
                 values.append(value)
             db.execute(sql, values)
+    validate_contents(db)
+
+
+def validate_contents(db):
     validate_sources(db)
     for row in db.execute("SELECT model,state,due_at FROM memory_states"):
         require(row["model"] == MODEL)
@@ -76,8 +81,8 @@ def replace(db, data):
 class Backup:
     def __init__(self, store):
         self.db = store.db
-        self.file = store.root / "library.remna"
-        self.recovery = store.root / "recovery.remna"
+        self.file = store.transfer / "library.remna"
+        self.root = store.root
 
     def export(self, params):
         require(not params)
@@ -92,5 +97,5 @@ class Backup:
         with transaction(self.db):
             before = capture(self.db)
             replace(self.db, data)
-            write(self.recovery, before)
+            write(self.root / f"before-restore-{uuid4()}.remna", before)
         return len(data["cards"])

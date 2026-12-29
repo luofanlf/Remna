@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { open, rm } from 'node:fs/promises'
+import { lstat, open, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import type { Kind, Update } from '../../shared/ai'
@@ -15,6 +15,14 @@ const hello = ready.extend({
 const settings = z.strictObject({ base: z.string(), model: z.string(), hasKey: z.boolean() })
 const chunkSize = 512 * 1024
 
+// Created by the backend while it owns the profile lock. Never follow a substituted directory link.
+export async function transferDirectory(dataDir: string) {
+  const directory = join(await realpath(dataDir), '.remna-transfer')
+  const info = await lstat(directory)
+  if (!info.isDirectory() || (info.mode & 0o077) !== 0) throw new TaskError('文件中转目录不可用', 'state')
+  return directory
+}
+
 // Never forward the server's message, which may include private request data.
 export class BackendRpcError extends Error {
   constructor(readonly code: number) {
@@ -22,8 +30,7 @@ export class BackendRpcError extends Error {
   }
 }
 
-// M8 rehearsal only. The caller owns the isolated directory and the process lifetime.
-export async function startBackend(command: ReturnType<typeof agentCommand>, dataDir: string, timeoutMs = 20000,
+export async function startBackend(command: ReturnType<typeof agentCommand>, dataDir: string, timeoutMs = 120_000,
   storage?: NativeStorage) {
   if (!isAbsolute(dataDir)) throw new TaskError('需要绝对数据目录', 'state')
   const args = [...command.args, '--backend-v2', '--data-dir', dataDir]
@@ -67,7 +74,8 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
         throw new TaskError('文件为空或超出大小限制')
       }
       const token = randomUUID()
-      const file = join(dataDir, 'migration-v2', token + '.upload')
+      if (closing || rpc.stopped) throw new TaskError('本地后端已关闭', 'state')
+      const file = join(await transferDirectory(dataDir), token + '.upload')
       const handle = await open(file, 'wx', 0o600)
       try {
         try { await handle.writeFile(data) } finally { await handle.close() }

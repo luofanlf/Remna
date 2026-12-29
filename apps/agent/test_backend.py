@@ -124,7 +124,7 @@ class BackendTest(unittest.TestCase):
         self.child.stdin.write(json.dumps(request).encode() + b"\n")
         self.child.stdin.flush()
         # Observe the durable commit from a separate reader without consuming the acknowledgement.
-        file = self.directory / "migration-v2" / "remna.sqlite"
+        file = self.directory / "remna.sqlite"
         with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as reader:
             deadline = time.monotonic() + 3
             while not reader.execute("SELECT count(*) FROM review_logs").fetchone()[0]:
@@ -147,7 +147,7 @@ class BackendTest(unittest.TestCase):
         from backend.backup import write
         from test_storage import FIXTURES
         self.connect()
-        root = self.directory / "migration-v2"
+        root = self.directory / ".remna-transfer"
         data = json.loads((FIXTURES / "remna-1.json").read_text())
         write(root / "library.remna", data)
         self.call("backup.restore", confirm=True)
@@ -166,7 +166,7 @@ class BackendTest(unittest.TestCase):
     def test_document_upload(self):
         self.connect()
         token = str(uuid4())
-        upload = self.directory / "migration-v2" / (token + ".upload")
+        upload = self.directory / ".remna-transfer" / (token + ".upload")
         upload.write_bytes("中文\r\n\r\nnotes".encode())
         params = {"title": "资料", "format": "md", "token": token}
         doc = self.call("document.import", **params)
@@ -209,7 +209,17 @@ class BackendTest(unittest.TestCase):
                          {"status": "ready", "instanceId": instance})
         self.assertIsNone(self.request("shutdown", instanceId=instance)["result"])
         self.assertEqual(self.child.wait(timeout=5), 0)
-        self.assertFalse((self.directory / "remna.sqlite").exists())
+        self.assertTrue((self.directory / "remna.sqlite").exists())
+
+    def test_refuse_legacy_entry_and_broken_profile(self):
+        result = subprocess.run(self.command[:-3], input=b"", capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 2)
+        file = self.directory / "remna.sqlite"
+        file.write_bytes(b"broken")
+        self.assertIn("error", self.request("initialize", version=2))
+        self.assertIn("error", self.request("library.list"))
+        self.assertEqual(file.read_bytes(), b"broken")
+        self.assertFalse((self.directory / "backend-v2.ready").exists())
 
     def test_invalid_and_oversize_frames(self):
         output, diagnostic = self.child.communicate(

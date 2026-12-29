@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +22,7 @@ let dataDir: string
 let file: string
 beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), 'remna-native-'))
-  file = join(dataDir, 'migration-v2', 'text-model.json')
+  file = join(dataDir, 'text-model.json')
   storage.decryptString.mockClear()
 })
 afterEach(async () => {
@@ -52,7 +52,7 @@ test('真实 Python 子进程通过 fd3 交接密钥，沿用原格式并隔离�
 })
 
 test('旧版设置可读，解密失败时禁止外发，仍可离线翻面和自评', async () => {
-  await mkdir(join(dataDir, 'migration-v2'))
+  await (await startBackend(command, dataDir, undefined, storage)).close()
   const encrypted = storage.encryptString('old-test-value').toString('base64')
   const server = createServer((_req, res) => { res.writeHead(500).end() })
   const received = vi.fn()
@@ -87,8 +87,20 @@ test('旧版设置可读，解密失败时禁止外发，仍可离线翻面和�
   } finally { server.closeAllConnections(); server.close() }
 })
 
+test('凭据文件为链接时拒绝读写且不改动链接目标', async () => {
+  const backend = await startBackend(command, dataDir, undefined, storage)
+  try {
+    const target = join(dataDir, 'unrelated.json')
+    await writeFile(target, JSON.stringify(endpoint))
+    await symlink(target, file)
+    await expect(backend.settings('text')).rejects.toMatchObject({ code: -32010 })
+    await expect(backend.configure('text', { ...endpoint, key: 'new-value' })).rejects.toThrow('凭据')
+    expect(await readFile(target, 'utf8')).toEqual(JSON.stringify(endpoint))
+    expect(storage.decryptString).not.toHaveBeenCalled()
+  } finally { await backend.close() }
+})
+
 test('私有通道绑定实例、配置版本、地址、用途和时效，拒绝重放', async () => {
-  await mkdir(join(dataDir, 'migration-v2'))
   const [client, server] = duplexPair()
   try {
     const instanceId = randomUUID()

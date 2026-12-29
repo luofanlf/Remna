@@ -1,4 +1,4 @@
-"""One private stdio connection, one isolated data directory, one writer."""
+"""One private stdio connection, one desktop profile, one writer."""
 import asyncio
 import fcntl
 import io
@@ -60,7 +60,12 @@ class Backend:
     def initialize(self, params):
         check(not self.ready)
         require(params == {"version": 2} and type(params["version"]) is int)
-        self.store = Store(self.root)
+        try:
+            self.store = Store(self.root)
+        except sqlite3.OperationalError as exc:
+            if "locked" in str(exc):
+                raise Failure(-32021, "Library in use") from None
+            raise
         backup = Backup(self.store)
         self.methods.update({"storage.snapshot": self.store.snapshot,
                              "backup.export": backup.export, "backup.restore": backup.restore})
@@ -91,7 +96,7 @@ class Backend:
         if method == "backup.restore":
             check(not self.documents.importing)
         if method == "draft.accept" and set(params) == {"token"}:
-            raw = consume(self.root, params["token"])
+            raw = consume(self.store.transfer, params["token"])
             params = json.loads(raw.decode(), object_pairs_hook=unique_object, parse_constant=invalid_number)
         result = self.methods[method](params)
         if asyncio.iscoroutine(result):
@@ -185,9 +190,9 @@ def run(directory, credentials_fd=None):
     root = Path(directory)
     if not root.is_absolute() or not root.is_dir():
         raise ValueError
-    # Never open the M7 database, even when pointed at a desktop profile.
-    workspace = root.resolve() / "migration-v2"
-    workspace.mkdir(mode=0o700, exist_ok=True)
+    if root.is_symlink():
+        raise ValueError
+    workspace = root.resolve(strict=True)
     fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

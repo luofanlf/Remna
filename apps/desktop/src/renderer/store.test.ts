@@ -20,23 +20,23 @@ afterEach(() => {
 
 test('按后端顺序打开复习和加练，不根据渲染层的时间重算', async () => {
   const practiceQueue = vi.fn().mockResolvedValue(['second', 'first'])
-  vi.stubGlobal('window', { remna: { v2: true, library: async () => snapshot, practiceQueue } })
+  vi.stubGlobal('window', { remna: { library: async () => snapshot, practiceQueue } })
   await change({ op: 'list' })
   expect(useView.getState().selected).toBe('third')
   navigate({ deckId: 'a' })
   expect(useView.getState().selected).toBe('second')
-  await startPractice(snapshot.cards)
+  await startPractice()
   expect(practiceQueue).toHaveBeenCalledWith('a')
   expect(useView.getState().practice).toEqual(['second', 'first'])
 })
 
 test('延迟的刷新或加练结果不得覆盖新快照和用户导航', async () => {
   vi.stubGlobal('window', { remna: {
-    v2: true, library: async () => snapshot, practiceQueue: async () => ['first']
+    library: async () => snapshot, practiceQueue: async () => ['first']
   } })
   useView.setState({ library: snapshot })
   navigate({ deckId: 'a' })
-  const pending = [refresh(), startPractice(snapshot.cards)]
+  const pending = [refresh(), startPractice()]
   const updated = { ...snapshot, at: 600 }
   useView.setState({ library: updated })
   navigate({ deckId: 'b' })

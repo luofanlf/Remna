@@ -8,7 +8,7 @@
     "build": "pnpm --filter remna build",
     "typecheck": "tsc --noEmit",
     "test": "pnpm --filter remna test",
-    "test:migration": "pnpm --filter remna run test:migration",
+    "test:migration": "python3 -B -m unittest discover -s apps/agent && pnpm --filter remna test src/main/sidecar src/preload",
     "e2e": "pnpm build && playwright test"
   },
   "devDependencies": {

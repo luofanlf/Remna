@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export type Kind = 'text' | 'speech'
-export interface Endpoint {
+interface Endpoint {
   base: string
   model: string
 }

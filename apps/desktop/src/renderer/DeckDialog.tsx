@@ -8,7 +8,7 @@ export function DeckDialog({ deck, close }: { deck?: Deck; close: () => void }) 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const { library } = useView()
-  const count = library.cards.filter(card => card.deckId === deck?.id).length
+  const count = deck?.total ?? 0
   const targets = library.decks.filter(item => item.id !== deck?.id)
   useEffect(() => { dialog.current?.showModal() }, [])
 

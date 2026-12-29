@@ -129,7 +129,7 @@ def source(db, key):
 
 class Documents:
     def __init__(self, store):
-        self.db, self.root = store.db, store.root
+        self.db, self.root = store.db, store.transfer
 
         self.importing = False
 

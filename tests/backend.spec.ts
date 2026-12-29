@@ -4,10 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, expect, _electron as electron } from '@playwright/test'
-import { rehearsal } from './profile'
 
 test('单实例后端崩溃只重启一次，输入保留，重启后旧预览失效', async () => {
-  test.skip(!rehearsal, '仅验证新后端')
   const folder = await mkdtemp(join(tmpdir(), 'remna-restart-'))
   const desktop = resolve('apps/desktop')
   const binary = process.env.REMNA_PACKAGED

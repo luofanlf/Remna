@@ -45,6 +45,7 @@ test('书角轻拖回弹，拖动翻面后手动评级，减少动态效果时�
     await page.mouse.move(x - 310, y - 144, { steps: 8 })
     await page.mouse.up()
     await expect(page.locator('.turning')).toHaveCount(1)
+    await expect(button('查看背面')).toHaveCount(0)
     await shot('unfold')
     await expect(page.locator('.ratings')).toBeVisible()
     await expect(page.locator('.page-turn')).toHaveCount(0)

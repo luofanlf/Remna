@@ -7,32 +7,25 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "postinstall": "electron-builder install-app-deps",
     "pack": "electron-vite build && sh scripts/sidecar.sh && electron-builder --mac --dir --arm64",
     "test": "vitest run",
-    "test:migration": "ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run --config migration.vitest.ts",
     "dmg": "pnpm run pack && sh scripts/dmg.sh"
   },
   "dependencies": {
-    "better-sqlite3": "^12.6.2",
-    "drizzle-orm": "^0.45.1",
     "lucide-react": "^0.577.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "ts-fsrs": "^5.2.3",
     "zod": "^4.3.6",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@types/better-sqlite3": "^7.6.13",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.2",
     "electron": "^40.0.0",
     "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",
-    "pdfjs-dist": "^5.7.284",
     "tailwindcss": "^4.3.5",
     "vite": "^7.3.1",
     "vitest": "^4.0.16"

@@ -6,7 +6,9 @@ from backend import core
 from backend.errors import Failure
 from backend.provider import ModelError
 from backend.reviews import compact
-from test_agent import SAMPLES
+from test_storage import FIXTURES
+
+SAMPLES = json.loads((FIXTURES.parent / "learning.json").read_text())
 
 
 def tool(name, call_id="t", **params):

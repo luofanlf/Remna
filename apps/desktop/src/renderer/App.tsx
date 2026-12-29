@@ -1,13 +1,13 @@
 import { BackupDialog } from './BackupDialog'
 import { ImportDialog } from './ImportDialog'
 import { SettingsDialog } from './SettingsDialog'
-import { dueLabel } from '../shared/queue'
+import { dueLabel } from './time'
 import { useState, useEffect } from 'react'
 import { DeckDialog } from './DeckDialog'
 import { Archive, Sparkles, Settings, Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
 import { CardDialog, type EditCard } from './CardDialog'
 import { Study } from './Study'
-import { change, navigate, orderedCards, refresh, reviewCards, startPractice, useView } from './store'
+import { change, navigate, orderedCards, refresh, startPractice, useView } from './store'
 
 export function App() {
   const { library, today, deckId, collapsed, practice, selected, backend } = useView()
@@ -22,7 +22,7 @@ export function App() {
   }
   useEffect(() => {
     void change({ op: 'list' }).catch(setError)
-    if (window.remna.v2) return window.remna.onBackendState(state => {
+    return window.remna.onBackendState(state => {
       useView.setState({ backend: state })
       if (state === 'ready') reload()
     })
@@ -30,15 +30,13 @@ export function App() {
   const deck = library.decks.find(item => item.id === deckId)
   const cards = library.cards.filter(card => !deckId || card.deckId === deckId)
   const [clock, setClock] = useState(0)
-  const now = library.at ?? Date.now()
-  const due = reviewCards(library, cards)
+  const now = library.at
   const scope = deck ?? library
-  const next = window.remna.v2 ? scope.nextRefreshAt ?? Infinity : cards.reduce((soonest, card) => card.dueAt && card.dueAt > now
-    ? Math.min(soonest, card.dueAt) : soonest, Infinity)
+  const next = scope.nextRefreshAt ?? Infinity
   useEffect(() => {
     if (backend !== 'ready') return
     const wake = () => {
-      if (window.remna.v2) reload()
+      reload()
       setClock(value => value + 1)
     }
     const timer = window.setTimeout(wake, Math.min(60_000, Math.max(250, next - Date.now())))
@@ -52,16 +50,14 @@ export function App() {
   }, [next, clock, backend])
   function openScope(target: { deckId?: string | null; today?: boolean }) {
     navigate(target)
-    if (window.remna.v2) reload()
+    reload()
   }
-  const rows = practice ? orderedCards(cards, practice) : today ? due : cards
+  const rows = practice ? orderedCards(cards, practice) : today ? orderedCards(cards, library.review) : cards
   const complete = (practice || today) && !selected && (practice || !rows.length)
   const practiceButton = <button className="outline-btn" disabled={backend !== 'ready'}
-    onClick={() => void startPractice(cards).catch(() => setError('读取加练队列失败，请重试'))}>
+    onClick={() => void startPractice().catch(() => setError('读取加练队列失败，请重试'))}>
     {practice ? '再练一轮' : today ? '继续加练' : '自由加练'}
   </button>
-  const counts = new Map<string, number>()
-  if (!window.remna.v2) for (const card of library.cards) counts.set(card.deckId, (counts.get(card.deckId) ?? 0) + 1)
 
   return <div className="shell">
     {!collapsed && <aside>
@@ -69,12 +65,12 @@ export function App() {
       <button className="create-ai" onClick={() => setImporting(true)}><Sparkles />AI 制卡</button>
       <nav aria-label="分类">
         <button aria-pressed={!deckId} onClick={() => openScope({ deckId: null })}>
-          <Layers />全部分类<small>{library.total ?? library.cards.length}</small>
+          <Layers />全部分类<small>{library.total}</small>
         </button>
         <div className="row section-label">分类<button aria-label="新建分类" onClick={() => setEditing('new')}><Plus /></button></div>
         {library.decks.map(item => <button key={item.id} aria-pressed={item.id === deckId}
           onClick={() => openScope({ deckId: item.id })}>
-          <Folder /><span className="truncate">{item.name}</span><small>{item.total ?? counts.get(item.id) ?? 0}</small>
+          <Folder /><span className="truncate">{item.name}</span><small>{item.total}</small>
         </button>)}
       </nav>
       <button className="settings" onClick={() => setBackup(true)}><Archive />备份与恢复</button>
@@ -89,8 +85,8 @@ export function App() {
         <strong className="truncate">{deck?.name ?? '全部分类'}</strong>
         {deck && <button aria-label="编辑分类" onClick={() => setEditing('edit')}><Pencil /></button>}
         <div className="switch">
-          <button aria-pressed={today} onClick={() => openScope({ today: true })}>今日复习 {scope.due ?? due.length}</button>
-          <button aria-pressed={!today} onClick={() => openScope({ today: false })}>全部卡片 {scope.total ?? cards.length}</button>
+          <button aria-pressed={today} onClick={() => openScope({ today: true })}>今日复习 {scope.due}</button>
+          <button aria-pressed={!today} onClick={() => openScope({ today: false })}>全部卡片 {scope.total}</button>
         </div>
       </header>
       {editing && <DeckDialog deck={editing === 'edit' ? deck : undefined} close={() => setEditing(null)} />}

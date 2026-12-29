@@ -2,14 +2,14 @@
 
 Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。用户导入自己的笔记，确认 AI 生成的卡片，用语音或文字回忆答案，再根据批改反馈选择下次复习时间。
 
-**M8 已在隔离目录完成 8B–8I，桌面应用仍运行 M7。** M8 将把 Electron 收窄为薄客户端，由随应用启动的 Python 本地后端统一管理卡库、FSRS、资料、备份、模型和 Agent。先在隔离库演练，再一次性交接正式库。下文开发命令和使用说明对应当前实现。已验证结果见[交付记录](docs/delivery.md)。
+**M8J 已切换到 Python 本地后端。** Electron 启动一个随应用退出的 Python 子进程，通过私有标准流 JSON-RPC 调用它。卡库、FSRS、资料、备份、模型和 Agent 都在 Python 内运行。桌面负责界面、录音、原生文件交接、系统凭据和进程管理。验证范围见[交付记录](docs/delivery.md)。
 
 ## 开发文档
 
 - [产品范围、界面与验收场景](docs/product.md)
 - [方案 B 架构、数据交接与故障恢复](docs/architecture.md)
-- [Learning Agent 任务契约与 M7 对照](docs/agent.md)
-- [Python 本地后端、桌面协议 v2 与现有 v1](docs/python-sidecar.md)
+- [Learning Agent 任务契约](docs/agent.md)
+- [Python 本地后端、桌面协议 v2](docs/python-sidecar.md)
 - [产品版 · 升级后怎样学习、怎样用项目面试制卡](docs/learning-agent-product.md)
 - [开发版 · 本地后端迁移、Agent 架构与逐步验收](docs/learning-agent.md)
 - [开发顺序、检查点与验收清单](docs/plan.md)
@@ -21,17 +21,14 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 
 实测 macOS 26.5.2 arm64、Node.js 22.22.1、pnpm 10.11.1。锁文件包含 Electron 40.10.6、electron-vite 5.0.0、React 19.3.1、TypeScript 5.9.3。
 
+开发时默认用 `/usr/bin/python3`，需要 Python 3.9 或以上，可用 `REMNA_PYTHON` 指定绝对路径。开发模式将[PDF 依赖](apps/agent/requirements-pdf.txt)安装在项目下，按需加载。安装包自带解释器与依赖。
+
+**首次启动前请退出旧版。** 开发版与安装版默认共用 `~/Library/Application Support/Remna`。新版首次打开已有库会锁定目录，检查可用空间并保存 `before-vN.sqlite`，在临时副本试迁移，核对后再使用原库。空间预检要求至少有数据库逻辑大小三倍的空闲容量。保留原库及配套 WAL、备份和 `backend-v2.ready`。若提示校验失败，请停止使用该目录，保全文件后检查版本与完整性。不会自动覆盖现有进度。
+
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev
-```
-
-制卡和批改首次使用时启动 Python 伴随进程。开发模式默认使用 /usr/bin/python3，需 Python 3.9 或以上版本，可用 `REMNA_PYTHON` 指定解释器绝对路径。无需安装运行时依赖。浏览、自评、加练和语音转写可独立使用。
-
-v2 迁移测试需要先将[固定版本的 PDF 依赖](apps/agent/requirements-pdf.txt)装入隔离目录，首次准备时在仓库根目录执行以下命令。开发版 v2 使用隔离解释器，只在导入 PDF 时加载这些包。打包脚本自动安装依赖。
-
-```sh
 python3 -m pip install --target apps/agent/dist/pdf -r apps/agent/requirements-pdf.txt
+pnpm dev
 ```
 
 退出开发窗口后可在仓库根目录执行下列检查。模型相关测试只监听本机回环地址，使用模拟服务和临时数据。端到端测试需要可用的 macOS 图形会话。
@@ -43,17 +40,15 @@ pnpm test
 pnpm test:migration
 pnpm build
 pnpm e2e
-REMNA_REHEARSAL=1 pnpm e2e
 ```
 
-`pnpm test:migration` 用 Electron 内置的 Node 加载实际的 SQLite 驱动，在临时目录回放[迁移基线](docs/delivery.md)。不启动窗口，不读取日常卡库，不连接真实模型。固定样例仅供比较，测试不会改写它们。
+`pnpm test:migration` 运行 Python 全部测试及客户端进程、协议和 preload 回归，使用[冻结的兼容样例](tests/fixtures/m7/remna-1.json)。`pnpm test` 覆盖桌面单测，`pnpm e2e` 包含构建和窗口回归。
 
 以下命令额外验证打包的 Python 子进程，可在 Apple Silicon Mac 上运行。
 
 ```sh
 sh apps/desktop/scripts/sidecar.sh
 REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" python3 -B -m unittest discover -s apps/agent -p test_backend.py
-REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm test:migration
 REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm --filter remna test src/main/sidecar/credentials.test.ts src/main/sidecar/backend-tasks.test.ts
 ```
 
@@ -67,7 +62,7 @@ REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm --filter 
 REMNA_PACKAGED=/Applications/Remna.app/Contents/MacOS/Remna pnpm exec playwright test
 ```
 
-将 `REMNA_REAL_TIME=1` 加到上述命令前，可让导入卡片的回归用例等待一分钟实际到期。默认通过推进界面时钟快速检查队列。
+将 `REMNA_REAL_TIME=1` 加到上述命令前，可让导入卡片的回归用例等待一分钟实际到期。默认只改变测试库中的到期时间和窗口时钟。
 
 ## 使用本地卡片
 
@@ -83,12 +78,12 @@ REMNA_PACKAGED=/Applications/Remna.app/Contents/MacOS/Remna pnpm exec playwright
 
 卡片正面始终可以输入回答。点击「AI 批改」时，若尚未配置文本模型，可按提示进入设置，已输入的回答会保留。也可直接点「查看背面」对照自己的回答和参考答案，不向模型提交。
 
-在侧栏「模型设置」的文本页填写 OpenAI 兼容 API 基地址（通常以 /v1 结尾）、模型名称和密钥，测试连接并保存。明确点击「AI 批改」后，主进程才会把问题、当前背面和用户回答提交给所选服务。批改失败可重试或直接翻面。
+在侧栏「模型设置」的文本页填写 OpenAI 兼容 API 基地址（通常以 /v1 结尾）、模型名称和密钥，测试连接并保存。明确点击「AI 批改」后，Python 后端才会把问题、当前背面和用户回答提交给所选服务。批改失败可重试或直接翻面。
 
 在「模型设置 → 语音」单独配置兼容 /audio/transcriptions 的服务和模型。也可直接从回答框的「语音输入」进入语音设置。只配置语音服务即可录音。结束录音会向该服务发送 WebM，转写完成后可编辑文字，翻面自评或提交给已配置的文本模型批改。
 
 ## 导入制卡
 
-侧栏「AI 制卡」支持 Markdown、TXT、带文本层的 PDF 和粘贴文本。导入时先在本机保存提取的文字。首次导入可直接点击「配置文本模型」，保存后会回到当前资料。选择目标分类或采用 AI 建议，点击「生成卡片」。按段生成时模型可查询分类和匹配的题目摘要。失败后重新打开资料可以继续。核对引用、修改问题和背面、勾选后确认入库。
+侧栏「AI 制卡」支持 Markdown、TXT、带文本层的 PDF 和粘贴文本。首次导入 PDF 需要先核对样段并确认。提取的文字保存在本机。首次导入可直接点击「配置文本模型」，保存后会回到当前资料。选择目标分类或采用 AI 建议，点击「生成卡片」。按段生成时模型可查询分类和匹配的题目摘要。失败后重新打开资料可以继续。核对引用、修改问题和背面、勾选后确认入库。
 
-「备份与恢复」可导出 .remna 文件，包含提取的资料原文、草稿、分类、卡片和学习记录。文件未加密，模型设置需在目标机器单独配置。恢复会替换本地学习数据，恢复前副本写在应用数据目录。
+「备份与恢复」可导出 .remna 文件，包含提取的资料原文、草稿、分类、卡片和学习记录。文件未加密，模型设置需在目标机器单独配置。恢复会替换本地学习数据，恢复前副本写在应用数据目录的 `before-restore-<UUID>.remna`，每次恢复单独保留。

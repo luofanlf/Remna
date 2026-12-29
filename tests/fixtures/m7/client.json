@@ -5,10 +5,12 @@
     "runTask": "agent:run",
     "cancelTask": "agent:cancel",
     "citation": "citation",
-    "addDocument": "addDocument",
+    "importDocument": "importDocument",
     "document": "document",
     "documents": "documents",
     "transcribe": "transcribe",
+    "cancelTranscription": "cancelTranscription",
+    "practiceQueue": "practiceQueue",
     "settings": "settings",
     "configure": "configure",
     "probe": "probe",
@@ -17,6 +19,7 @@
     "answer": "answer"
   },
   "updateChannel": "agent:update",
+  "stateChannel": "backend:state",
   "generate": {
     "version": 1,
     "taskId": "00000000-0000-4000-8000-000000000001",

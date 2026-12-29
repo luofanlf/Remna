@@ -2,7 +2,6 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
-import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -43,34 +42,6 @@ class ScheduleTest(unittest.TestCase):
                 previous = parse_state(json.dumps(selected["state"]), selected["dueAt"])
             data = json.dumps(trace, sort_keys=True, separators=(",", ":")).encode()
             self.assertEqual(sha256(data).hexdigest(), digest, seed)
-
-    def test_against_locked_desktop_engine(self):
-        # The reference implementation is used only during migration checks.
-        script = """
-        import {createEmptyCard,fsrs,Grades} from 'ts-fsrs'
-        const f=fsrs({enable_fuzz:false})
-        for(let seed=1;seed<=64;seed++){
-          let now=1797379170000+seed, card=createEmptyCard(now), index=seed
-          for(let turn=0;turn<16;turn++){
-            const options=f.repeat(card,now)
-            const all=Grades.map(grade=>({grade,dueAt:+options[grade].card.due,state:options[grade].card}))
-            index=(index*16807)%2147483647
-            const pick=index%4
-            console.log(JSON.stringify({now,all,pick,turn}))
-            card=JSON.parse(JSON.stringify(all[pick].state))
-            now=all[pick].dueAt+[0,120000,86400000,864000000][turn%4]
-          }
-        }
-        """
-        output = subprocess.check_output(["node", "--input-type=module", "-e", script],
-                                         cwd=FIXTURES.parents[2] / "apps/desktop", text=True)
-        previous = None
-        for line in output.splitlines():
-            item = json.loads(line)
-            actual = candidates(previous if item["turn"] else None, item["now"])
-            self.assertEqual(actual, item["all"])
-            selected = actual[item["pick"]]
-            previous = parse_state(json.dumps(selected["state"]), selected["dueAt"])
 
 
 class ReviewsTest(unittest.TestCase):

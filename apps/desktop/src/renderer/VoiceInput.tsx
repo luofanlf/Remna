@@ -19,7 +19,7 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
   function stopTranscription() {
     const id = request.current
     request.current = null
-    if (id && window.remna.v2) void window.remna.cancelTranscription(id).catch(() => {})
+    if (id) void window.remna.cancelTranscription(id).catch(() => {})
   }
 
   function release() {
@@ -116,7 +116,7 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
         <small>{seconds} 秒</small>
       </>}
       {phase === 'transcribing' && <small>正在转写…</small>}
-      {phase === 'transcribing' && window.remna.v2 && <button onClick={cancel}>取消转写</button>}
+      {phase === 'transcribing' && <button onClick={cancel}>取消转写</button>}
       {(phase === 'requesting' || phase === 'recording') && <button onClick={cancel}>取消录音</button>}
     </div>
     {error && <small role="alert">{error}</small>}

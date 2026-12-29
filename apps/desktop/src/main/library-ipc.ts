@@ -1,122 +1,130 @@
-import { backupDialog } from './backup-dialog'
-import { createPythonAgent } from './sidecar/client'
-import { agentCommand } from './sidecar/transport'
-import { createAgentTasks } from './agent-tasks'
-import { chat, transcribe, probe, save, service, settings } from './provider'
+import { randomUUID } from 'node:crypto'
+import { ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
-import { app, BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
-import { actionSchema, reference } from '../shared/library'
-import type { openLibrary } from './database'
+import { reference } from '../shared/library'
+import { taskSchema } from '../shared/tasks'
+import { TaskError } from './task-error'
+import { BackendRpcError, type Backend } from './sidecar/backend'
+import { backup } from './sidecar/backup'
+import { batch, conflict, document, documentId, documents, expired, libraryAction, practiceQueue } from './sidecar/library'
+import type { Session } from './sidecar/session'
 
-export function registerLibrary(window: BrowserWindow, library: ReturnType<typeof openLibrary>) {
-  function check(event: IpcMainInvokeEvent) {
-    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
-      throw new Error('窗口已失效')
+const kind = z.enum(['text', 'speech'])
+const update = z.strictObject({ base: z.string().max(2048), model: z.string().max(150), key: z.string().max(4096).optional() })
+const format = z.enum(['txt', 'md', 'markdown', 'pdf'])
+const noText = '未提取到文字，请使用文本型 PDF 或粘贴内容'
+
+function description(channel: string, error: unknown) {
+  if (error instanceof TaskError) return error.message
+  if (error instanceof BackendRpcError) {
+    if (error.code === -32004) {
+      if (channel === 'configure' || channel === 'probe') return '更换地址后请重新输入密钥，或清除原密钥'
+      if (channel === 'preview') return expired
+      if (channel === 'answer') return conflict
     }
+    if (error.code === -32010) return '凭据不可用，请检查服务设置'
+    if (error.code === -32011) return '无法连接模型服务'
+    if (error.code === -32012) return '服务响应超时'
+    if (error.code === -32013) return '操作已取消'
+    if (channel === 'importDocument' && error.code === -32602) return noText
   }
-  ipcMain.handle('settings', (event, kind) => {
-    check(event)
-    return settings(service.parse(kind))
-  })
-  ipcMain.handle('configure', (event, kind, update) => {
-    check(event)
-    return save(service.parse(kind), update)
-  })
-  ipcMain.handle('probe', (event, update) => {
-    check(event)
-    return probe(update)
-  })
-  const agent = createPythonAgent(agentCommand(app.isPackaged, app.isPackaged ? process.resourcesPath : app.getAppPath()))
-  const tasks = createAgentTasks(library, chat, update => {
-    if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-      window.webContents.send('agent:update', update)
-    }
-  }, agent)
-  app.once('will-quit', event => {
-    event.preventDefault()
-    tasks.cancelAll()
-    void agent.close().finally(() => setImmediate(() => app.quit()))
-  })
-  window.once('closed', tasks.cancelAll)
-  window.webContents.on('render-process-gone', tasks.cancelAll)
-  window.webContents.on('did-start-navigation', details => {
-    if (details.isMainFrame && !details.isSameDocument) tasks.cancelAll()
-  })
-  ipcMain.handle('agent:run', (event, raw) => {
-    check(event)
-    return tasks.run(raw)
-  })
-  ipcMain.handle('agent:cancel', (event, id) => {
-    check(event)
-    tasks.cancel(z.uuid().parse(id))
-  })
-  ipcMain.handle('transcribe', (event, audio) => {
-    check(event)
-    if (!(audio instanceof Uint8Array) || !audio.length || audio.byteLength > 20_000_000)
-      throw new Error('录音为空或过长，请重新录制')
-    return transcribe(audio)
-  })
-  ipcMain.handle('addDocument', (event, input) => {
-    check(event)
-    return library.documents.add(input)
-  })
-  ipcMain.handle('document', (event, id) => {
-    check(event)
-    return library.documents.get(z.string().length(64).parse(id))
-  })
-  ipcMain.handle('documents', event => {
-    check(event)
-    return library.documents.list()
-  })
-  ipcMain.handle('batch', (event, id) => {
-    check(event)
-    return library.drafts.batch(z.string().length(64).parse(id))
-  })
-  ipcMain.handle('citation', (event, id) => {
-    check(event)
-    return library.drafts.citation(z.uuid().parse(id))
-  })
-  ipcMain.handle('backup', (event, restore) => {
-    check(event)
-    if (tasks.busy()) throw new Error('请先结束当前模型任务')
-    return backupDialog(window, library, z.boolean().parse(restore))
-  })
-  ipcMain.handle('preview', (event, input: unknown) => {
-    check(event)
-    return library.preview(reference.parse(input))
-  })
-  ipcMain.handle('answer', (event, input: unknown) => {
-    check(event)
-    return library.content(reference.parse(input)).back
-  })
-  ipcMain.handle('library', (event, input: unknown) => {
-    check(event)
-    const parsed = actionSchema.safeParse(input)
-    if (!parsed.success) throw new Error('请检查输入内容和长度')
-    try {
-      return parsed.data.op === 'list' ? library.read() : library.write(parsed.data)
-    } catch (error) {
-      if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
-        throw new Error('该分类名称已存在')
+  if (channel === 'backup') return '备份操作未完成，请检查备份文件及磁盘空间'
+  return '操作未完成，请检查输入内容或刷新后重试'
+}
+
+export function registerBackend(window: BrowserWindow, session: Session, dataDir: string) {
+  const channels: string[] = []
+  const tasks = new Map<string, Backend>()
+  const operations = new Map<string, Backend>()
+  let busy = false
+  let generation = 0
+  type Handler = (client: Backend, ...params: unknown[]) => Promise<unknown>
+  function handle(channel: string, handler: Handler) {
+    channels.push(channel)
+    ipcMain.handle(channel, async (event, ...params: unknown[]) => {
+      if (window.isDestroyed() || event.sender !== window.webContents ||
+          !event.senderFrame || event.senderFrame !== window.webContents.mainFrame) throw new Error('窗口已失效')
+      try {
+        return await handler(session.current(), ...params)
+      } catch (error) {
+        throw new Error(description(channel, error))
       }
-      throw error
+    })
+  }
+
+  handle('library', (client, action) => libraryAction(session, client, action))
+  handle('practiceQueue', practiceQueue)
+  handle('preview', (client, card) => client.request('review.preview', reference.parse(card)))
+  handle('answer', (client, card) => client.request('card.answer', reference.parse(card)))
+  handle('settings', (client, service) => client.settings(kind.parse(service)))
+  handle('configure', (client, service, value) => client.configure(kind.parse(service), update.parse(value)))
+  handle('documents', documents)
+  handle('document', document)
+  handle('batch', batch)
+  handle('citation', (client, id) => client.request('card.citation', { cardId: z.uuid().parse(id) }))
+  handle('importDocument', async (client, title, bytes, type, expectedId) => {
+    if (!(bytes instanceof Uint8Array) || !bytes.length) throw new TaskError(noText)
+    return client.importDocument(z.string().max(512).parse(title), bytes, format.parse(type),
+      documentId.optional().parse(expectedId))
+  })
+
+  handle('backup', async (client, restore) => {
+    if (busy || tasks.size) throw new TaskError('请先结束当前任务', 'state')
+    busy = true
+    const source = generation
+    try {
+      return await backup(window, client, dataDir, z.boolean().parse(restore),
+        () => source === generation && !client.stopped && !window.isDestroyed())
+    } finally { busy = false }
+  })
+  handle('agent:run', async (client, raw) => {
+    const task = taskSchema.parse(raw)
+    const id = task.taskId
+    if (busy || tasks.has(id)) throw new TaskError('请先结束当前任务', 'state')
+    tasks.set(id, client)
+    try {
+      return await client.runTask(task, progress => {
+        if (tasks.get(id) === client && !window.webContents.isDestroyed()) {
+          window.webContents.send('agent:update', progress)
+        }
+      })
+    } finally {
+      if (tasks.get(id) === client) tasks.delete(id)
     }
+  })
+  handle('agent:cancel', async (client, raw) => {
+    const id = z.uuid().parse(raw)
+    if (tasks.get(id) === client) await client.cancelTask(id)
+  })
+  handle('probe', async (client, value) => {
+    const id = randomUUID()
+    operations.set(id, client)
+    try { return await client.probe(update.parse(value), id) } finally { operations.delete(id) }
+  })
+  handle('transcribe', async (client, bytes, requestId) => {
+    const id = z.uuid().parse(requestId)
+    if (!(bytes instanceof Uint8Array) || operations.has(id)) throw new TaskError('录音无效')
+    operations.set(id, client)
+    try { return await client.transcribe(bytes, id) } finally { operations.delete(id) }
+  })
+  handle('cancelTranscription', async (client, raw) => {
+    const id = z.uuid().parse(raw)
+    if (operations.get(id) === client) await client.cancel(id)
+  })
+
+  function revoke() {
+    generation++
+    for (const [id, client] of tasks) void client.cancelTask(id).catch(() => {})
+    for (const [id, client] of operations) void client.cancel(id).catch(() => {})
+    tasks.clear()
+    operations.clear()
+  }
+  window.webContents.on('render-process-gone', revoke)
+  window.webContents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) revoke()
   })
   window.once('closed', () => {
-    ipcMain.removeHandler('settings')
-    ipcMain.removeHandler('configure')
-    ipcMain.removeHandler('probe')
-    ipcMain.removeHandler('agent:run')
-    ipcMain.removeHandler('agent:cancel')
-    ipcMain.removeHandler('transcribe')
-    ipcMain.removeHandler('addDocument')
-    ipcMain.removeHandler('document')
-    ipcMain.removeHandler('documents')
-    ipcMain.removeHandler('citation')
-    ipcMain.removeHandler('batch')
-    ipcMain.removeHandler('backup')
-    ipcMain.removeHandler('library')
-    ipcMain.removeHandler('answer')
-    ipcMain.removeHandler('preview')
+    revoke()
+    for (const channel of channels) ipcMain.removeHandler(channel)
   })
 }

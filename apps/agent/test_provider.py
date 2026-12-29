@@ -146,7 +146,7 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
             await self.call("speech.transcribe", requestId=key)
         self.assertEqual(await self.call("backup.export"), 0)
         from backend.backup import read
-        backup = str(read(self.app.root / "library.remna"))
+        backup = str(read(self.app.store.transfer / "library.remna"))
         for private in ("unique-audio", "synthetic-test-only", "回答"):
             self.assertNotIn(private, backup)
 

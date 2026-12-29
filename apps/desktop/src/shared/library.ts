@@ -4,9 +4,9 @@ import { feedbackSchema, type Kind, type Settings, type Update } from './ai'
 import { z } from 'zod'
 
 interface Counts {
-  total?: number
-  due?: number
-  nextRefreshAt?: number | null
+  total: number
+  due: number
+  nextRefreshAt: number | null
 }
 export interface Deck extends Counts {
   id: string
@@ -18,17 +18,15 @@ export interface CardSummary {
   deckId: string
   front: string
   dueAt: number | null
-  lastStudied?: number | null
   revision: number
 }
 
 export interface Library extends Counts {
   decks: Deck[]
   cards: CardSummary[]
-  at?: number
-  review?: string[]
+  at: number
+  review: string[]
 }
-
 
 const name = z.string().trim().min(1).max(60)
 const id = z.uuid()
@@ -67,7 +65,6 @@ export type BackendState = 'restarting' | 'ready' | 'offline'
 declare global {
   interface Window {
     remna: {
-      v2: boolean
       onBackendState: (listener: (state: BackendState) => void) => () => void
       practiceQueue: (deckId: string | null) => Promise<string[]>
       importDocument: (title: string, data: Uint8Array, format: DocumentFormat, expectedId?: string) => Promise<DocumentImport>
@@ -76,10 +73,9 @@ declare global {
       runTask: (task: Task, onUpdate?: (update: TaskUpdate) => void) => Promise<TaskResult>
       cancelTask: (taskId: string) => Promise<void>
       citation: (cardId: string) => Promise<Citation | null>
-      addDocument: (input: Omit<Source, 'id'>) => Promise<{ source: Source; existing: boolean }>
       document: (id: string) => Promise<Source>
       documents: () => Promise<Pick<Source, 'id' | 'title'>[]>
-      transcribe: (bytes: Uint8Array, requestId?: string) => Promise<string>
+      transcribe: (bytes: Uint8Array, requestId: string) => Promise<string>
       cancelTranscription: (requestId: string) => Promise<void>
       settings: (kind: Kind) => Promise<Settings>
       configure: (kind: Kind, update: Update) => Promise<Settings>

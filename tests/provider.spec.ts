@@ -1,4 +1,4 @@
-import { makeDue, profile, rehearsal } from './profile'
+import { makeDue } from './profile'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -125,7 +125,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
             return window.remna.batch(source.id)
           })
           expect(interrupted).toEqual({ completed: 0, cards: [] })
-          expect(await readFile(join(profile(folder), 'text-model.json'), 'utf8')).not.toContain(key)
+          expect(await readFile(join(folder, 'text-model.json'), 'utf8')).not.toContain(key)
         } else {
           await button('模型设置').click()
           await expect(page.getByLabel('API Key')).toHaveValue('')
@@ -223,7 +223,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           expect(requests.at(-1)).toEqual({ front: 'RDB', back: '数据快照', response: '快照' })
           await page.getByRole('button', { name: /^困难/ }).click()
           await expect(button('今日复习 0')).toBeVisible()
-          const db = new DatabaseSync(join(profile(folder), 'remna.sqlite'))
+          const db = new DatabaseSync(join(folder, 'remna.sqlite'))
           try {
             const row = db.prepare('SELECT grade, grading FROM review_logs').get()
             expect(row?.grade).toBe(2)
@@ -300,7 +300,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await expect(button('今日复习 0')).toBeVisible()
           expect((await imported()).dueAt).toBe(planned.dueAt)
           if (!realTime) {
-            if (rehearsal) makeDue(folder, 90_000)
+            makeDue(folder, 90_000)
             await page.clock.install()
             await page.clock.fastForward(90_000)
             await page.evaluate(() => window.dispatchEvent(new Event('focus')))

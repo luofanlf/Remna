@@ -3,6 +3,8 @@ import gzip
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -41,9 +43,76 @@ class StorageTest(unittest.TestCase):
                         if version == 3:
                             self.assertEqual(tuple(db.execute("SELECT * FROM practice_logs").fetchone()),
                                              ("p", "c", 3, 1, None))
-                if 0 < version < 6:
+                if version:
+                    self.assertEqual(len(list(root.glob("before-*.sqlite"))), 1)
                     with closing(sqlite3.connect(root / f"before-v{version}.sqlite")) as old:
                         self.assertEqual(old.execute("PRAGMA user_version").fetchone()[0], version)
+
+    def test_handoff_all_tables_and_lost_database(self):
+        path = self.root / "remna.sqlite"
+        data = json.loads((FIXTURES / "remna-1.json").read_text())
+        with closing(sqlite3.connect(path)) as db:
+            db.row_factory = sqlite3.Row
+            migrate(db, 0)
+            backup.replace(db, data)
+            db.commit()
+        for _ in range(2):
+            with closing(Store(self.root).db) as db:
+                self.assertEqual(backup.capture(db), data)
+        recovery, = self.root.glob("before-*.sqlite")
+        self.assertEqual(recovery.stat().st_mode & 0o777, 0o600)
+        with closing(sqlite3.connect(recovery)) as copy:
+            copy.row_factory = sqlite3.Row
+            self.assertEqual(backup.capture(copy), data)
+        path.unlink()
+        with self.assertRaises(Failure):
+            Store(self.root)
+        self.assertFalse(path.exists())
+
+    def test_handoff_replays_uncheckpointed_wal(self):
+        path = self.root / "remna.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            migrate(db, 0, 1)
+        subprocess.run([sys.executable, "-I", "-B", "-S", "-c", """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute('PRAGMA journal_mode=WAL')
+db.execute("INSERT INTO decks VALUES ('d','wal',1)")
+db.commit()
+os._exit(0)
+""", str(path)], check=True)
+        self.assertGreater((self.root / "remna.sqlite-wal").stat().st_size, 0)
+        with closing(Store(self.root).db) as db, closing(sqlite3.connect(self.root / "before-v1.sqlite")) as copy:
+            for conn in (db, copy):
+                self.assertEqual(conn.execute("SELECT name FROM decks").fetchone()[0], "wal")
+
+    def test_handoff_busy_low_space_and_failed_comparison(self):
+        path = self.root / "remna.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            migrate(db, 0, 1)
+            db.execute("BEGIN")
+            db.execute("SELECT * FROM cards").fetchall()
+            with self.assertRaises(sqlite3.OperationalError):
+                Store(self.root)
+        with patch("shutil.disk_usage") as usage, self.assertRaises(Failure):
+            usage.return_value.free = 0
+            Store(self.root)
+        self.assertFalse(list(self.root.glob("before-*.sqlite")))
+        from backend.store import compare
+        def fail_final_check(db, copy, version):
+            if version == 6:
+                raise Failure(-32004, "State conflict")
+            return compare(db, copy, version)
+        with patch("backend.store.compare", side_effect=fail_final_check), self.assertRaises(Failure):
+            Store(self.root)
+        self.assertFalse((self.root / "backend-v2.ready").exists())
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+        prior = (self.root / "before-v1.sqlite").read_bytes()
+        Store(self.root).db.close()
+        self.assertEqual((self.root / "before-v1.sqlite").read_bytes(), prior)
+        self.assertEqual(len(list(self.root.glob("before-*.sqlite"))), 2)
 
     def test_snapshot_includes_live_wal(self):
         store = Store(self.root)
@@ -90,6 +159,6 @@ class StorageTest(unittest.TestCase):
             service.restore(confirm)
         self.assertEqual(backup.capture(store.db), old)
         self.assertEqual(service.restore(confirm), 2)
-        self.assertEqual(backup.read(service.recovery), old)
+        self.assertEqual(backup.read(next(self.root.glob("before-restore-*.remna"))), old)
         service.export({})
         self.assertEqual(backup.read(service.file), fixture)

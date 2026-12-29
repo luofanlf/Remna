@@ -84,7 +84,7 @@ test('大批量草稿经文件交接，业务拒绝后清理中转且保留原�
     const action = { op: 'accept', documentId: 'a'.repeat(64), cards }
     expect(Buffer.byteLength(JSON.stringify(action))).toBeGreaterThan(4 * 1024 * 1024)
     await expect(libraryAction(session, client, action)).rejects.toMatchObject({ code: -32004 })
-    expect((await readdir(join(dir, 'migration-v2'))).filter(name => name.endsWith('.upload'))).toEqual([])
+    expect((await readdir(join(dir, '.remna-transfer'))).filter(name => name.endsWith('.upload'))).toEqual([])
     expect(await session.current().health()).toEqual({ instanceId: client.instanceId, status: 'ready' })
   } finally { await session.close() }
 })

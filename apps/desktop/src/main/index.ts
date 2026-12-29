@@ -1,30 +1,16 @@
-import { openLibrary } from './database'
-import { registerLibrary } from './library-ipc'
-import { registerBackend } from './rehearsal-ipc'
-import { startBackend } from './sidecar/backend'
+import { app, BrowserWindow, dialog, safeStorage } from 'electron'
+import { join } from 'node:path'
+import { registerBackend } from './library-ipc'
+import { BackendRpcError, startBackend } from './sidecar/backend'
 import { backendSession } from './sidecar/session'
 import { agentCommand } from './sidecar/transport'
-import { app, BrowserWindow, dialog, safeStorage } from 'electron'
-import { realpathSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { isAbsolute, join, sep } from 'node:path'
 
 app.setName('Remna')
 
-function rehearsalDir() {
-  if (process.env.REMNA_REHEARSAL !== '1') return
-  const flag = '--user-data-dir='
-  const dirs = process.argv.filter(arg => arg.startsWith(flag))
-  const path = dirs[0]?.slice(flag.length)
-  if (dirs.length !== 1 || !path || !isAbsolute(path)) throw new Error('演练需要独立的临时目录')
-  const dir = realpathSync(path)
-  if (![tmpdir(), '/tmp'].some(root => dir.startsWith(realpathSync(root) + sep))) {
-    throw new Error('演练需要独立的临时目录')
-  }
-  return dir
-}
-
-async function createWindow(dir?: string) {
+async function start() {
+  if (!app.requestSingleInstanceLock()) return app.quit()
+  await app.whenReady()
+  const dir = app.getPath('userData')
   const window = new BrowserWindow({
     title: 'Remna',
     width: 1080,
@@ -36,55 +22,49 @@ async function createWindow(dir?: string) {
     trafficLightPosition: { x: 18, y: 18 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      additionalArguments: dir ? ['--remna-rehearsal'] : [],
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false
     }
   })
-
-  const session = window.webContents.session
-  session.setPermissionRequestHandler((source, permission, respond, details) => {
+  const contents = window.webContents
+  contents.session.setPermissionRequestHandler((source, permission, respond, details) => {
     const audio = permission === 'media' && 'mediaTypes' in details && details.mediaTypes?.length === 1 &&
       details.mediaTypes[0] === 'audio'
-    respond(source === window.webContents && !!audio)
+    respond(source === contents && details.isMainFrame && !!audio)
   })
-  if (dir) {
-    const command = agentCommand(app.isPackaged, app.isPackaged ? process.resourcesPath : app.getAppPath())
-    const backend = await backendSession(() => startBackend(command, dir, 20_000, safeStorage), state => {
-      if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('backend:state', state)
-    })
-    registerBackend(window, backend, dir)
-    app.once('will-quit', event => {
-      event.preventDefault()
-      void backend.close().finally(() => setImmediate(() => app.quit()))
-    })
-  } else {
-    const library = openLibrary(join(app.getPath('userData'), 'remna.sqlite'))
-    app.once('will-quit', () => library.close())
-    registerLibrary(window, library)
-  }
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  window.webContents.on('will-navigate', event => event.preventDefault())
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  contents.on('will-navigate', event => event.preventDefault())
+  app.on('second-instance', () => {
+    if (window.isDestroyed()) return
+    if (window.isMinimized()) window.restore()
+    window.focus()
+  })
+
+  const command = agentCommand(app.isPackaged, app.isPackaged ? process.resourcesPath : app.getAppPath())
+  const backend = backendSession(() => startBackend(command, dir, 120_000, safeStorage), state => {
+    if (!contents.isDestroyed()) contents.send('backend:state', state)
+  })
+  app.once('will-quit', event => {
+    event.preventDefault()
+    void backend.then(session => session.close()).catch(() => {}).finally(() => setImmediate(() => app.quit()))
+  })
+  const session = await backend
+  if (window.isDestroyed()) return
+  registerBackend(window, session, dir)
   window.once('ready-to-show', () => window.show())
   const devUrl = process.env.ELECTRON_RENDERER_URL
   if (!app.isPackaged && devUrl) await window.loadURL(devUrl)
   else await window.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-async function start() {
-  const dir = rehearsalDir()
-  if (dir) {
-    app.setPath('userData', dir)
-    if (!app.requestSingleInstanceLock()) return app.quit()
-  }
-  await app.whenReady()
-  await createWindow(dir)
-}
-
 start().catch(error => {
-  dialog.showErrorBox('Remna 启动失败', process.env.REMNA_REHEARSAL === '1'
-    ? '请检查演练目录、后端版本和运行状态。' : String(error))
+  const code = error instanceof BackendRpcError ? error.code : undefined
+  let message = '无法打开本地资料库或连接后端。请检查应用版本、目录权限及磁盘空间，再重新启动。'
+  if (code === -32020) message = '磁盘空间不足，无法保留升级副本。请释放空间后重新启动。'
+  if (code === -32021) message = '资料库正被占用。请退出其他版本的 Remna 后重新启动。'
+  if (code === -32004) message = '资料库未通过校验。请保留原目录和备份，检查资料库是否缺失或版本不兼容。'
+  dialog.showErrorBox('Remna 启动已停止', message)
   app.quit()
 })
 
