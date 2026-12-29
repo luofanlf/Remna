@@ -102,7 +102,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
         })
         const button = (name: string) => page.getByRole('button', { name, exact: true })
         if (fresh) {
-          await button('导入资料').click()
+          await button('AI 制卡').click()
           await page.getByLabel('粘贴文本').fill('首次导入')
           await button('保存并预览').click()
           await page.getByLabel('出题要求').fill('保留这条要求')
@@ -148,7 +148,6 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await page.getByLabel('背面').fill('数据快照')
           await button('保存').click()
           await button('今日复习 1').click()
-          await button('开始复习').click()
           await button('配置语音输入').click()
           await expect(button('语音')).toHaveAttribute('aria-pressed', 'true')
           await page.getByLabel('API 地址').fill(base)
@@ -230,7 +229,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           } finally {
             db.close()
           }
-          await button('导入资料').click()
+          await button('AI 制卡').click()
           const notes = 'RDB 保存快照。' + '示例'.repeat(1894) + '\n\nAOF 记录写命令。'
           await page.getByLabel('粘贴文本').fill(notes)
           await button('保存并预览').click()
@@ -266,7 +265,6 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await expect(page.locator('.flash details p')).toHaveText('快照')
           await button('返回列表').click()
           await button('今日复习 1').click()
-          await button('开始复习').click()
           await button('语音输入').click()
           await page.getByText('1 秒', { exact: true }).waitFor()
           await button('结束录音').click()
@@ -306,7 +304,6 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
             await page.evaluate(() => window.dispatchEvent(new Event('focus')))
           }
           await button('今日复习 1').click({ timeout: realTime ? 80_000 : 5_000 })
-          await button('开始复习').click()
           await expect(page.getByRole('heading', { name: '快照类型' })).toBeVisible()
           if (realTime) {
             await button('查看背面').click()

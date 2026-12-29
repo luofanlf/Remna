@@ -16,7 +16,7 @@ interface View {
 export const useView = create<View>(() => ({
   library: { decks: [], cards: [] },
   deckId: null,
-  today: false,
+  today: true,
   selected: null,
   practice: null,
   settingsOpen: null,
@@ -36,10 +36,11 @@ export async function change(action: LibraryAction) {
         const index = previous.practice.indexOf(action.id)
         return { library, selected: previous.practice[index + 1] ?? null }
       }
-      const selected = action.op === 'rate' && previous.today
+      const today = previous.today && action.op !== 'addCard'
+      const selected = today && (action.op === 'list' || action.op === 'rate')
         ? dueCards(scoped, Date.now())[0]?.id ?? null
         : null
-      return { library, selected, deckId, practice: null }
+      return { library, selected, deckId, today, practice: null }
     })
   } catch (error) {
     throw String(error).split('Error: ').pop()
@@ -51,6 +52,13 @@ export function startPractice(cards: Library['cards']) {
   if (practice.length) useView.setState({ practice, selected: practice[0] })
 }
 
-export function navigate(target: Partial<Pick<View, 'deckId' | 'today'>> = {}) {
-  useView.setState({ ...target, selected: null, practice: null })
+export function navigate(target?: Partial<Pick<View, 'deckId' | 'today'>>) {
+  useView.setState(previous => {
+    const { deckId, today } = { ...previous, ...target }
+    // Opening a scope starts review. Returning from a card shows the list.
+    const selected = target && today
+      ? dueCards(previous.library.cards.filter(card => !deckId || card.deckId === deckId), Date.now())[0]?.id ?? null
+      : null
+    return { deckId, today, selected, practice: null }
+  })
 }

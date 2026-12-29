@@ -4,7 +4,7 @@ import { SettingsDialog } from './SettingsDialog'
 import { dueCards, dueLabel } from '../shared/queue'
 import { useState, useEffect } from 'react'
 import { DeckDialog } from './DeckDialog'
-import { Archive, FileUp, Settings, Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
+import { Archive, Sparkles, Settings, Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
 import { CardDialog, type EditCard } from './CardDialog'
 import { Study } from './Study'
 import { change, navigate, startPractice, useView } from './store'
@@ -47,6 +47,7 @@ export function App() {
   return <div className="shell">
     {!collapsed && <aside>
       <div className="brand"><GalleryVerticalEnd size={21} strokeWidth={2.1} />Remna</div>
+      <button className="create-ai" onClick={() => setImporting(true)}><Sparkles />AI 制卡</button>
       <nav aria-label="分类">
         <button aria-pressed={!deckId} onClick={() => navigate({ deckId: null })}>
           <Layers />全部分类<small>{library.cards.length}</small>
@@ -57,7 +58,6 @@ export function App() {
           <Folder /><span className="truncate">{item.name}</span><small>{counts.get(item.id) ?? 0}</small>
         </button>)}
       </nav>
-      <button className="settings" onClick={() => setImporting(true)}><FileUp />导入资料</button>
       <button className="settings" onClick={() => setBackup(true)}><Archive />备份与恢复</button>
       <button className="settings" onClick={() => useView.setState({ settingsOpen: 'text' })}><Settings />模型设置</button>
     </aside>}
@@ -70,8 +70,8 @@ export function App() {
         <strong className="truncate">{deck?.name ?? '全部分类'}</strong>
         {deck && <button aria-label="编辑分类" onClick={() => setEditing('edit')}><Pencil /></button>}
         <div className="switch">
-          <button aria-pressed={!today} onClick={() => navigate({ today: false })}>全部卡片 {cards.length}</button>
           <button aria-pressed={today} onClick={() => navigate({ today: true })}>今日复习 {due.length}</button>
+          <button aria-pressed={!today} onClick={() => navigate({ today: false })}>全部卡片 {cards.length}</button>
         </div>
       </header>
       {editing && <DeckDialog deck={editing === 'edit' ? deck : undefined} close={() => setEditing(null)} />}
@@ -79,7 +79,8 @@ export function App() {
       <section className="content">
         {error && <p role="alert">{error}</p>}
         {selected && rows.some(card => card.id === selected) ? (
-          <Study key={selected} cards={rows} selected={selected} edit={setEditor} />
+          <Study key={(practice ? 'practice' : today ? 'review' : 'browse') + selected}
+            cards={rows} selected={selected} edit={setEditor} />
         ) : complete && cards.length ? (
           <div className="empty">
             <CalendarCheck />
@@ -104,10 +105,15 @@ export function App() {
               </div>
             </div>
             {rows.length === 0 ? <div className="empty">
-              {today ? <CalendarCheck /> : <Layers />}
-              <h2>{today ? '当前没有到期的卡片' : '还没有卡片'}</h2>
-              {!library.decks.length && <button className="primary" onClick={() => setEditing('new')}>创建第一个分类</button>}
-              {today && !!library.decks.length && <button onClick={() => navigate({ today: false })}>浏览卡片</button>}
+              <Layers />
+              <h2>还没有卡片</h2>
+              <small>可以手动创建，或用 AI 从笔记中生成卡片。</small>
+              <div className="row">
+                {!library.decks.length
+                  ? <button className="primary" onClick={() => setEditing('new')}>创建第一个分类</button>
+                  : today && <button className="primary" onClick={() => setEditor({})}><Plus />新建卡片</button>}
+                <button className="outline-btn" onClick={() => setImporting(true)}><Sparkles />导入资料制卡</button>
+              </div>
             </div> : <div className="library">
               <div className="columns"><span>卡片正面</span><span>分类</span><span>下次复习</span></div>
               {rows.map(card => <button className="columns item" key={card.id}

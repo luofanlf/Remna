@@ -24,7 +24,7 @@ test('窗口隔离、分类管理、卡片编辑、重启和跨分类迁移', as
           await page.getByLabel('分类名称').fill('Redis')
           await button('保存').click()
           await button('今日复习 0').click()
-          await expect(page.getByText('当前没有到期的卡片')).toBeVisible()
+          await expect(button('新建卡片')).toBeVisible()
           await button('新建分类').click()
           await page.getByLabel('分类名称').fill('redis')
           await button('保存').click()
@@ -52,7 +52,9 @@ test('窗口隔离、分类管理、卡片编辑、重启和跨分类迁移', as
           await button('保存').click()
           await expect(button('Redis 面试 1')).toBeVisible()
         } else {
-          await button('导入资料').click()
+          await expect(button('今日复习 1')).toHaveAttribute('aria-pressed', 'true')
+          await expect(page.locator('.flash h1')).toHaveText('RDB 保存什么？')
+          await button('AI 制卡').click()
           const file = page.getByLabel('选择资料文件')
           await file.setInputFiles({ name: 'empty.txt', mimeType: 'text/plain', buffer: Buffer.from('   ') })
           await expect(page.getByRole('status')).toContainText('未提取到文字')
@@ -71,6 +73,7 @@ test('窗口隔离、分类管理、卡片编辑、重启和跨分类迁移', as
           await expect(page.getByText('第 1 页')).toBeVisible()
           await expect(page.locator('.source')).toContainText('Redis')
           await button('关闭').click()
+          await button('全部卡片 1').click()
           await button('Redis 面试 1').click()
           await page.getByText('RDB 保存什么？').click()
           await button('查看背面').click()
@@ -153,7 +156,6 @@ test('正式复习按预览写入一次，冲突、写入失败与跨日到期',
       await button('保存').click()
     }
     await button('今日复习 2').click()
-    await button('开始复习').click()
     const first = await page.locator('.flash h1').innerText()
     await button('查看背面').click()
     await expect(page.locator('.ratings button small')).toHaveCount(4)
@@ -286,7 +288,6 @@ test('从 v1 卡库升级，离线自评后重启保留下一次到期时间', a
         await button('旧分类 1').click()
         if (first) {
           await button('今日复习 1').click()
-          await button('开始复习').click()
           await expect(page.getByText('迁移前问题')).toBeVisible()
           await button('查看背面').click()
           await expect(page.getByText('迁移前答案')).toBeVisible()

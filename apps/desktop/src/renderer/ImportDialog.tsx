@@ -39,9 +39,9 @@ export function ImportDialog({ close }: { close: () => void }) {
     return result.source
   }
 
-  return <dialog ref={dialog} onCancel={close} className="wide" aria-label="导入资料">
+  return <dialog ref={dialog} onCancel={close} className="wide" aria-label="AI 制卡">
     <div className="import-pane">
-      <div className="row"><h2 className="truncate">{source?.title ?? '导入资料'}</h2>
+      <div className="row"><h2 className="truncate">{source?.title ?? 'AI 制卡'}</h2>
         <button className="quiet shrink-0" onClick={close}>关闭</button>
       </div>
       {message && <p role="status">{message}</p>}
@@ -57,6 +57,7 @@ export function ImportDialog({ close }: { close: () => void }) {
         <DraftList source={source} close={close} />
         <button onClick={() => { setSource(undefined); setMessage('') }}>返回资料列表</button>
       </> : <>
+        <small>导入笔记或粘贴文本，AI 将生成卡片草稿。核对并确认后才会加入卡库。</small>
         <input hidden ref={file} type="file" aria-label="选择资料文件" accept=".md,.markdown,.txt,.pdf"
           onChange={event => {
             const selected = event.target.files?.[0]
