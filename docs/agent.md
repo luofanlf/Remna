@@ -4,7 +4,7 @@
 
 当前实现使用 read_document、list_decks 和 search_cards。按片段传入正文，模型只返回草稿数据，主进程逐条校验引文并通过事务保存。get_card 与 create_card_drafts 保留为后续扩展。工具协议返回 400、422 或 501 时尝试普通文本请求。
 
-当前运行时仍在 Electron 主进程内。[迁移路线](agent-migration.md)记录部署与解耦步骤，下表描述产品能力的演进。
+当前支持主进程内 TypeScript 和按需启动的 Python 伴随进程。[迁移路线](agent-migration.md)记录部署与解耦步骤，下表描述产品能力的演进。
 
 ## 1. 能力分期
 
@@ -49,7 +49,7 @@
 
 ### 运行时边界
 
-[任务管理器](../apps/desktop/src/main/agent-tasks.ts)把桌面请求解析成 [运行时](../apps/desktop/src/agent/runtime.ts) 的单段或单卡 JSON 输入。制卡输入为 version、section、preferred（分类名称）、instruction，批改输入为 version、front、back、response。模型请求函数、工具访问接口与取消信号通过参数注入，留在本机进程内。未来 Python 进程需另行实现消息传输、反向工具调用和结果校验。
+[任务管理器](../apps/desktop/src/main/agent-tasks.ts)把桌面请求解析成 [运行时](../apps/desktop/src/agent/runtime.ts) 的单段或单卡 JSON 输入。制卡输入为 version、section、preferred（分类名称）、instruction，批改输入为 version、front、back、response。模型请求函数、工具访问接口与取消信号通过参数注入，留在本机进程内。Python 通过标准流发送反向请求。宿主按进程、任务、调用和模型返回的工具编号授权，并在写入或展示前[校验结果](../apps/desktop/src/agent/contract.ts)。
 
 [工具实现](../apps/desktop/src/main/agent-tools.ts)在宿主按段创建。每段最多 5 轮、每轮最多 6 次工具调用、每段至多 20 张卡。每轮开始前检查序列化消息长度上限 32000。单次模型请求超时 45 秒。首次工具请求遇到 HTTP 400、422、501 时，会额外尝试一次普通文本请求。批改无工具调用。
 

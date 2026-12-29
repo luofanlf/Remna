@@ -1,6 +1,6 @@
 # 技术架构与数据约定
 
-以[产品验收场景](product.md)为交付依据。下文按 0.1.0 实际代码记录。依赖版本以 pnpm-lock.yaml 为准。
+以[产品验收场景](product.md)为交付依据。下文按 0.1.0 实际代码记录。桌面依赖见 pnpm-lock.yaml，Python 打包工具见 apps/agent/requirements-build.txt。
 
 ## 1. 工程结构
 
@@ -10,11 +10,12 @@
 | 界面 | React、TypeScript、Tailwind CSS、原生表单控件、Zustand | 双栏布局、卡面状态、输入草稿、任务进度 |
 | 本地数据库 | SQLite、better-sqlite3、Drizzle ORM | 事务、迁移、队列查询与学习记录 |
 | 学习 | ts-fsrs | 生成四档候选状态，应用最终选择 |
-| AI | 自研 TypeScript Agent、Zod、OpenAI 兼容协议 | 模型适配、工具调用、结构化结果校验 |
+| AI | 自研 TypeScript / Python Agent、Zod、OpenAI 兼容协议 | 模型适配、工具调用、结构化结果校验 |
 | 资料与语音 | PDF.js、文本解析、MediaRecorder、独立 STT Provider | 提取文本、保留来源、录音和转写 |
 | 工程与测试 | pnpm workspace、Vitest、Playwright | 模块边界、固定时钟回归、模拟模型响应 |
 
 ```text
+apps/agent/       Python 标准库运行时与构建依赖
 apps/desktop/src/
   agent/         制卡与批改运行时，接收模型与工具接口
   main/          应用生命周期、任务管理、授权工具、IPC、凭据
@@ -35,7 +36,7 @@ flowchart LR
   Bridge --> Main[主进程应用服务]
   Main --> Learning[学习与调度]
   Main --> Task[主进程任务管理器]
-  Task --> AI[TypeScript 运行时]
+  Task --> AI[TypeScript 或 Python 运行时]
   Task --> Library[资料与卡片服务]
   Main --> Speech[语音转写]
   AI --> Tools[授权工具]

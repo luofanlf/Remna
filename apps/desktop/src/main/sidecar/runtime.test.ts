@@ -5,6 +5,8 @@ import { gradeInput, validateFeedback, generateInput, validateCards, type Comple
 import { typescriptRuntime } from '../../agent/runtime'
 import { createRuntime } from './runtime'
 import { agentCommand } from './transport'
+import { createAgentTasks } from '../agent-tasks'
+import type { AgentRuntime, Generated } from '../../agent/contract'
 
 const command = agentCommand(false, process.cwd())
 test('使用相同模型回复，Python 批改只请求一次当前卡片，与本地反馈一致', async () => {
@@ -91,6 +93,34 @@ test('并行批改先完成，只中断指定制卡请求，忽略迟到结果',
     expect(await grade()).toEqual(samples.grade.replies[0])
   } finally {
     release()
+    await agent.close()
+  }
+})
+
+
+test('同一份资料在双端产生相同的进度、草稿与失败终态', async () => {
+  const agent = createRuntime('python', command)
+  const { input, replies, invalid } = samples.generate
+  const task = { version: 1, taskId: crypto.randomUUID(), method: 'cards.generate',
+    documentId: 'a'.repeat(64), preferred: '', instruction: input.instruction }
+  async function replay(runtime: AgentRuntime) {
+    const events: unknown[] = []
+    const saved: Generated[][] = []
+    const responses = [...replies, invalid]
+    const tasks = createAgentTasks({
+      content: () => samples.grade.input, read: () => ({ decks: [], cards: [] }),
+      documents: { get: () => ({ id: task.documentId, title: '示例',
+        sections: responses.map(() => input.section) }) },
+      drafts: { batch: () => ({ completed: 0 }), save: (_, __, cards) => saved.push(cards) }
+    }, async () => ({ content: JSON.stringify(responses.shift()) }), update => events.push(update), runtime)
+    return { result: await tasks.run(task), events, saved }
+  }
+  try {
+    const expected = await replay(typescriptRuntime)
+    expect(expected.saved).toHaveLength(2)
+    expect(expected.result).toMatchObject({ type: 'failed', code: 'model' })
+    expect(await replay(agent.runtime)).toEqual(expected)
+  } finally {
     await agent.close()
   }
 })
