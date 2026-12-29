@@ -4,7 +4,7 @@ import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { TaskError } from '../task-error'
 
-const maxFrame = 4 * 1024 * 1024
+export const maxFrame = 4 * 1024 * 1024
 const envelope = { jsonrpc: z.literal('2.0'), id: z.string().min(1).max(128) }
 const frame = z.union([
   z.strictObject({ ...envelope, result: z.json() }),
@@ -33,7 +33,7 @@ interface Pending {
   responding: boolean
 }
 
-function connect(command: Command) {
+export function openRpcTransport(command: Command, rpcError: (code: number) => Error = unavailable) {
   if (!isAbsolute(command.file)) throw unavailable()
   const child = spawn(command.file, command.args, {
     cwd: '/', env: { LANG: 'en_US.UTF-8' }, stdio: ['pipe', 'pipe', 'ignore']
@@ -78,7 +78,8 @@ function connect(command: Command) {
       return
     }
     const rpc = pending.get(id)
-    if (rpc?.responding || 'error' in message) rpc?.finish(unavailable())
+    if (rpc?.responding) rpc.finish(unavailable())
+    else if ('error' in message) rpc?.finish(rpcError(message.error.code))
     else rpc?.finish(undefined, message.result)
   }
 
@@ -133,20 +134,11 @@ function connect(command: Command) {
     })
   }
 
-  const ready = request('initialize', { version: 1 }, 5000).then(result => {
-    const parsed = hello.safeParse(result)
-    if (!parsed.success) throw new TaskError('Python 助手版本不兼容', 'state')
-    return parsed.data.methods
-  }).catch(error => {
-    stop()
-    throw error
-  })
-
   return {
-    ready, request, get stopped() { return stopped },
-    async close() {
+    request, stop, get stopped() { return stopped },
+    async close(params: object = {}) {
       if (!stopped) {
-        void request('shutdown', {}, 1000).catch(() => stop())
+        void request('shutdown', params, 1000).catch(() => stop())
         child.stdin.end()
         const timer = setTimeout(() => stop(), 1200)
         await closed
@@ -154,6 +146,19 @@ function connect(command: Command) {
       } else await closed
     }
   }
+}
+
+function connect(command: Command) {
+  const rpc = openRpcTransport(command)
+  const ready = rpc.request('initialize', { version: 1 }, 5000).then(result => {
+    const parsed = hello.safeParse(result)
+    if (!parsed.success) throw new TaskError('Python 助手版本不兼容', 'state')
+    return parsed.data.methods
+  }).catch(error => {
+    rpc.stop()
+    throw error
+  })
+  return { ready, request: rpc.request, close: rpc.close, get stopped() { return rpc.stopped } }
 }
 
 export function createSidecar(command: Command) {

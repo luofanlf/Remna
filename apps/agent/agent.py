@@ -161,7 +161,16 @@ def serve():
 
 if __name__ == "__main__":
     try:
-        serve()
+        if sys.argv[1:]:
+            if len(sys.argv) != 4 or sys.argv[1:3] != ["--backend-v2", "--data-dir"]:
+                sys.exit(2)
+            if not getattr(sys, "frozen", False):
+                from pathlib import Path
+                sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from backend.server import run
+            run(sys.argv[3])
+        else:
+            serve()
     except Exception:
         # No traceback, provider body or task material on the diagnostic channel.
         sys.exit(1)
