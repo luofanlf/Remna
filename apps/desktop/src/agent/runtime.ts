@@ -1,7 +1,8 @@
 import type { z } from 'zod'
+import { completeRound } from './round'
 import { TaskError } from './error'
 import { generateInput, gradeInput, validateCards, validateFeedback,
-  type AgentRuntime, type Complete, type Reply, type ToolAccess } from './contract'
+  type AgentRuntime, type Complete, type ToolAccess } from './contract'
 
 export type { Complete, Generated } from './contract'
 
@@ -31,19 +32,10 @@ export async function generate(input: z.input<typeof generateInput>, complete: C
   ]
   for (let step = 0; step < 5; step++) {
     signal.throwIfAborted()
-    if (JSON.stringify(messages).length > 32000) throw new TaskError('已达到单段上下文上限')
-    let response: Reply
-    try {
-      response = await complete({ messages, tools }, signal)
-    } catch (error) {
-      if (step || !(error instanceof Error) || !/HTTP (400|422|501)$/.test(error.message)) throw error
-      signal.throwIfAborted()
-      response = await complete({ messages }, signal)
-    }
+    const response = await completeRound(complete, messages, tools, step, signal)
     signal.throwIfAborted()
     const calls = response.tool_calls
     if (!calls?.length) return validateCards(decode(response.content)?.cards, task.section)
-    if (calls.length > 6) throw new TaskError('工具调用过多')
     messages.push({ ...response, role: 'assistant' })
     for (const call of calls) {
       const result = access.execute(call.function.name, call.function.arguments)

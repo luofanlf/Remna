@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import samples from '../../../../../tests/fixtures/agent-v1.json'
-import { gradeInput, validateFeedback } from '../../agent/contract'
+import { sectionTools } from '../agent-tools'
+import { gradeInput, validateFeedback, generateInput, validateCards, type Complete } from '../../agent/contract'
 import { typescriptRuntime } from '../../agent/runtime'
 import { createRuntime } from './runtime'
 import { agentCommand } from './transport'
@@ -22,6 +23,43 @@ test('使用相同模型回复，Python 批改只请求一次当前卡片，与�
       expect(validateFeedback(result)).toEqual(expected)
       expect(requests).toEqual([requests[0], requests[0]])
     }
+  } finally {
+    await agent.close()
+  }
+})
+
+test('Python 制卡回传工具结果，宿主限制工具、轮数与降级', async () => {
+  const agent = createRuntime('python', command)
+  const input = generateInput.parse(samples.generate.input)
+  const run = async (complete: Complete) => {
+    const tools = sectionTools(input.section, { decks: [], cards: [] })
+    return validateCards(await agent.runtime.generate(input, complete, tools,
+      new AbortController().signal, crypto.randomUUID()), input.section)
+  }
+  const call = (name: string, args = '{}') => ({ id: name, function: { name, arguments: args } })
+  const answer = { content: JSON.stringify(samples.generate.replies[0]) }
+  try {
+    let requests = 0
+    expect(await run(async payload => {
+      if (!requests++) return { tool_calls: [call('list_decks'), call('read_document')] }
+      expect(payload).toMatchObject({ messages: [
+        {}, {}, { role: 'assistant' }, { tool_call_id: 'list_decks' },
+        { tool_call_id: 'read_document', content: JSON.stringify(input.section) }
+      ] })
+      return answer
+    })).toEqual(samples.generate.replies[0].cards)
+    for (const item of [call('delete_card'), call('read_document', '{"id":"other"}'), call('list_decks')]) {
+      await expect(run(async () => ({ tool_calls: [item] }))).rejects.toThrow()
+    }
+    let count = 0
+    await expect(run(async () => ({
+      tool_calls: [call('search_cards', JSON.stringify({ keyword: String(count++) }))]
+    }))).rejects.toThrow('5 步')
+    expect(count).toBe(5)
+    expect(await run(async payload => {
+      if ('tools' in payload) throw new Error('HTTP 422')
+      return answer
+    })).toHaveLength(1)
   } finally {
     await agent.close()
   }
