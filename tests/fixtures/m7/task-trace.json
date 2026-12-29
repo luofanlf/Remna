@@ -1,0 +1,178 @@
+[
+  {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000001",
+    "type": "started",
+    "method": "cards.generate"
+  },
+  {
+    "input": {
+      "preferred": "",
+      "request": "只问 RDB",
+      "section": {
+        "text": "目录",
+        "location": "第 1 页"
+      }
+    },
+    "tools": [
+      "list_decks",
+      "read_document",
+      "search_cards"
+    ],
+    "results": [],
+    "reply": {
+      "tool_calls": [
+        {
+          "id": "call-0",
+          "function": {
+            "name": "list_decks",
+            "arguments": "{}"
+          }
+        },
+        {
+          "id": "call-1",
+          "function": {
+            "name": "read_document",
+            "arguments": "{}"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "input": {
+      "preferred": "",
+      "request": "只问 RDB",
+      "section": {
+        "text": "目录",
+        "location": "第 1 页"
+      }
+    },
+    "tools": [
+      "list_decks",
+      "read_document",
+      "search_cards"
+    ],
+    "results": [
+      {
+        "id": "call-0",
+        "value": []
+      },
+      {
+        "id": "call-1",
+        "value": {
+          "location": "第 1 页",
+          "text": "目录"
+        }
+      }
+    ],
+    "reply": {
+      "content": "{\"cards\":[]}"
+    }
+  },
+  {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000001",
+    "type": "progress",
+    "method": "cards.generate",
+    "completed": 1,
+    "total": 2
+  },
+  {
+    "input": {
+      "preferred": "",
+      "request": "只问 RDB",
+      "section": {
+        "text": "Redis 持久化\nRDB 保存快照。",
+        "location": "第 1 段起"
+      }
+    },
+    "tools": [
+      "list_decks",
+      "read_document",
+      "search_cards"
+    ],
+    "results": [],
+    "reply": {
+      "content": "{\"cards\":[{\"front\":\"RDB？\",\"back\":\"日志\",\"quote\":\"日志\",\"category\":\"Redis\"}]}"
+    }
+  },
+  {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000001",
+    "type": "failed",
+    "code": "model",
+    "message": "有卡片引用了原文中不存在的内容，请重试"
+  },
+  {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000002",
+    "type": "started",
+    "method": "cards.generate"
+  },
+  {
+    "input": {
+      "preferred": "",
+      "request": "只问 RDB",
+      "section": {
+        "text": "Redis 持久化\nRDB 保存快照。",
+        "location": "第 1 段起"
+      }
+    },
+    "tools": [
+      "list_decks",
+      "read_document",
+      "search_cards"
+    ],
+    "results": [],
+    "reply": {
+      "content": "{\"cards\":[{\"front\":\"RDB 保存什么？\",\"back\":\"快照\",\"quote\":\"RDB 保存快照\",\"category\":\"Redis\"}]}"
+    }
+  },
+  {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000002",
+    "type": "progress",
+    "method": "cards.generate",
+    "completed": 2,
+    "total": 2
+  },
+  {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000002",
+    "type": "completed",
+    "method": "cards.generate"
+  },
+  {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000006",
+    "type": "started",
+    "method": "answer.grade"
+  },
+  {
+    "input": {
+      "front": "RDB 保存什么？",
+      "back": "快照",
+      "response": "保存\n快照"
+    },
+    "tools": [],
+    "results": [],
+    "reply": {
+      "content": "{\"verdict\":\"uncertain\",\"covered\":[],\"missing\":[],\"errors\":[],\"feedback\":\"请自评\",\"suggestedRating\":\"again\"}"
+    }
+  },
+  {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000006",
+    "type": "completed",
+    "method": "answer.grade",
+    "feedback": {
+      "verdict": "uncertain",
+      "covered": [],
+      "missing": [],
+      "errors": [],
+      "feedback": "请自评",
+      "suggestedRating": null
+    }
+  }
+]

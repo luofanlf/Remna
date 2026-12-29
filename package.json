@@ -8,6 +8,7 @@
     "build": "pnpm --filter remna build",
     "typecheck": "tsc --noEmit",
     "test": "pnpm --filter remna test",
+    "test:migration": "pnpm --filter remna run test:migration",
     "e2e": "pnpm build && playwright test"
   },
   "devDependencies": {

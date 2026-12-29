@@ -1,0 +1,35 @@
+{
+  "channels": {
+    "backup": "backup",
+    "batch": "batch",
+    "runTask": "agent:run",
+    "cancelTask": "agent:cancel",
+    "citation": "citation",
+    "addDocument": "addDocument",
+    "document": "document",
+    "documents": "documents",
+    "transcribe": "transcribe",
+    "settings": "settings",
+    "configure": "configure",
+    "probe": "probe",
+    "library": "library",
+    "preview": "preview",
+    "answer": "answer"
+  },
+  "updateChannel": "agent:update",
+  "generate": {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000001",
+    "method": "cards.generate",
+    "documentId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "preferred": "",
+    "instruction": "只问 RDB"
+  },
+  "grade": {
+    "version": 1,
+    "taskId": "00000000-0000-4000-8000-000000000002",
+    "method": "answer.grade",
+    "card": { "id": "00000000-0000-4000-8000-000000000003", "revision": 2 },
+    "response": "保存快照"
+  }
+}

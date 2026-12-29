@@ -1,6 +1,6 @@
 # Remna 本地后端迁移与 Learning Agent · 开发版
 
-**方案 B 已确定，M8–M15 尚未实现。** 当前代码基线为 `419596e`。先读[产品版](learning-agent-product.md)和[系统架构与数据交接](architecture.md)，按[总计划](plan.md)选择检查点。传输与进程见[本地后端协议](python-sidecar.md)，模型任务见[Agent 契约](agent.md)。文中的 M7 文件链接提供迁移对照，接口名、目录与阈值是实施建议。
+**方案 B 正在迁移。** 8A 已在远端检查点 `7fa750b` 上固定 [M7 行为基线](delivery.md)，当前应用尚未切换。先读[产品版](learning-agent-product.md)和[系统架构与数据交接](architecture.md)，按[总计划](plan.md)选择检查点。传输与进程见[本地后端协议](python-sidecar.md)，模型任务见[Agent 契约](agent.md)。文中的 M7 文件链接提供迁移对照，接口名、目录与阈值是实施建议。
 
 ## 1. 交付目标与不变量
 

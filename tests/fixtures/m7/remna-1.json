@@ -1,0 +1,103 @@
+{
+  "decks": [
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "复习",
+      "created_at": 1797350370000
+    }
+  ],
+  "cards": [
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "deck_id": "00000000-0000-4000-8000-000000000002",
+      "front": "RDB？",
+      "back": "快照",
+      "revision": 2,
+      "created_at": 1797350370000
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "deck_id": "00000000-0000-4000-8000-000000000002",
+      "front": "AOF 记录什么？",
+      "back": "记录写命令",
+      "revision": 1,
+      "created_at": 1797350370000
+    }
+  ],
+  "memory_states": [
+    {
+      "card_id": "00000000-0000-4000-8000-000000000003",
+      "state": "{\"due\":\"2026-12-15T16:09:30.000Z\",\"stability\":2.3065,\"difficulty\":2.11810397,\"elapsed_days\":0,\"scheduled_days\":0,\"reps\":1,\"lapses\":0,\"learning_steps\":1,\"state\":1,\"last_review\":\"2026-12-15T15:59:30.000Z\"}",
+      "due_at": 1797350970000,
+      "revision": 1,
+      "model": "v5.4.2 using FSRS-6.0/defaults-v1"
+    }
+  ],
+  "review_logs": [
+    {
+      "attempt_id": "00000000-0000-4000-8000-000000000004",
+      "card_id": "00000000-0000-4000-8000-000000000003",
+      "card_revision": 2,
+      "front": "RDB？",
+      "back": "快照",
+      "reviewed_at": 1797350370000,
+      "grade": 3,
+      "before_state": null,
+      "after_state": "{\"due\":\"2026-12-15T16:09:30.000Z\",\"stability\":2.3065,\"difficulty\":2.11810397,\"elapsed_days\":0,\"scheduled_days\":0,\"reps\":1,\"lapses\":0,\"learning_steps\":1,\"state\":1,\"last_review\":\"2026-12-15T15:59:30.000Z\"}",
+      "model": "v5.4.2 using FSRS-6.0/defaults-v1",
+      "grading": "null"
+    }
+  ],
+  "practice_logs": [
+    {
+      "attempt_id": "00000000-0000-4000-8000-000000000005",
+      "card_id": "00000000-0000-4000-8000-000000000003",
+      "practiced_at": 1797350370000,
+      "card_revision": 2,
+      "grading": "{\"grade\":1}"
+    },
+    {
+      "attempt_id": "00000000-0000-4000-8000-000000000006",
+      "card_id": "00000000-0000-4000-8000-000000000003",
+      "practiced_at": 1797350370000,
+      "card_revision": 2,
+      "grading": "{\"grade\":1}"
+    }
+  ],
+  "documents": [
+    {
+      "id": "f9d943e91b61d0b0da0a4c7382b511466147c81b45fcf9fd19810440b0b80228",
+      "title": "持久化",
+      "sections": "[{\"location\":\"第 1 段起\",\"text\":\"Redis 📚\\n\\nAOF 记录写命令。\"}]",
+      "created_at": 1797350370000
+    }
+  ],
+  "completed_sections": [
+    {
+      "document_id": "f9d943e91b61d0b0da0a4c7382b511466147c81b45fcf9fd19810440b0b80228",
+      "section": 0
+    }
+  ],
+  "drafts": [
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "document_id": "f9d943e91b61d0b0da0a4c7382b511466147c81b45fcf9fd19810440b0b80228",
+      "section": 0,
+      "front": "AOF 记录什么？",
+      "back": "写命令",
+      "category": "复习",
+      "quote": "记录写命令",
+      "accepted_id": "00000000-0000-4000-8000-000000000009"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "document_id": "f9d943e91b61d0b0da0a4c7382b511466147c81b45fcf9fd19810440b0b80228",
+      "section": 0,
+      "front": "AOF 的用途？",
+      "back": "写命令",
+      "category": "复习",
+      "quote": "记录写命令",
+      "accepted_id": null
+    }
+  ]
+}
