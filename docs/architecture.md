@@ -1,6 +1,6 @@
 # Remna 架构设计与本地后端迁移
 
-**已选定方案 B，尚未切换。** 以 `419596e` 的 M7 为迁移基线。当前 Electron 管理 SQLite、调度、工具和模型请求，Python 仅按需处理批改和单段制卡。目标是一个随应用启动的 Python 本地后端，统一提供离线学习和 AI 功能。Electron 只负责界面、原生能力和进程管理。本文描述目标与交接条件，现有启动命令见 [README](../README.md)。
+**已选定方案 B，尚未切换。** 以 `419596e` 的 M7 为迁移基线。正式入口仍由 Electron 管理 SQLite、调度、工具和模型请求，Python 按需处理批改和单段制卡。隔离演练已完成 8B–8H，Python 通过[任务服务](../apps/agent/backend/tasks.py)独立管理整份制卡与批改，Electron 管理子进程、系统凭据和文件交接。目标是一个随应用启动的 Python 本地后端，统一提供离线学习和 AI 功能。Electron 只负责界面、原生能力和进程管理。本文描述目标与交接条件，现有启动命令见 [README](../README.md)。
 
 [产品体验](learning-agent-product.md) · [开发与验收](learning-agent.md) · [协议与生命周期](python-sidecar.md) · [Agent 任务](agent.md) · [唯一进度清单](plan.md)
 

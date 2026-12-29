@@ -8,6 +8,7 @@ import { TaskError } from '../task-error'
 export const maxFrame = 4 * 1024 * 1024
 const envelope = { jsonrpc: z.literal('2.0'), id: z.string().min(1).max(128) }
 const frame = z.union([
+  z.strictObject({ jsonrpc: envelope.jsonrpc, method: z.literal('task.event'), params: z.unknown() }),
   z.strictObject({ ...envelope, result: z.json() }),
   z.strictObject({ ...envelope, error: z.object({ code: z.int(), message: z.string() }) }),
   z.strictObject({ ...envelope, method: z.string(), params: z.record(z.string(), z.unknown()) })
@@ -23,6 +24,10 @@ export function agentCommand(packaged: boolean, root: string) {
 }
 
 type Command = ReturnType<typeof agentCommand>
+interface TaskObserver {
+  event(value: unknown): void
+  disconnect(error: Error): void
+}
 type Reverse = (method: string, params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>
 interface Pending {
   finish(error?: unknown, result?: unknown): void
@@ -46,6 +51,7 @@ export function openRpcTransport(command: Command, rpcError: (code: number) => E
   const credentials = child.stdio[3] instanceof Duplex ? child.stdio[3] : undefined
   credentials?.on('error', () => credentials.destroy())
   const pending = new Map<string, Pending>()
+  let observer: TaskObserver | undefined
   let stopped = false
   let buffer = Buffer.alloc(0)
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
@@ -54,6 +60,8 @@ export function openRpcTransport(command: Command, rpcError: (code: number) => E
     if (stopped) return
     stopped = true
     for (const rpc of pending.values()) rpc.finish(error)
+    observer?.disconnect(error)
+    observer = undefined
     credentials?.destroy()
     stdin.destroy()
     if (child.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
@@ -67,6 +75,10 @@ export function openRpcTransport(command: Command, rpcError: (code: number) => E
 
   function receive(value: unknown) {
     const message = frame.parse(value)
+    if (!('id' in message)) {
+      if (!observer) return stop()
+      return observer.event(message.params)
+    }
     const { id } = message
     if ('method' in message) {
       const { taskId, callId, ...params } = message.params
@@ -144,6 +156,10 @@ export function openRpcTransport(command: Command, rpcError: (code: number) => E
 
   return {
     credentials, request, stop, get stopped() { return stopped },
+    observeTasks(listener: TaskObserver) {
+      if (stopped || observer) throw unavailable()
+      observer = listener
+    },
     async close(params: object = {}) {
       if (!stopped) {
         void request('shutdown', params, 1000).catch(() => stop())

@@ -29,7 +29,7 @@ class Drafts:
             return index, doc["sections"][index]
         return None
 
-    def save(self, key, index, cards):
+    def save(self, key, index, cards, preferred=""):
         integer(index)
         require(isinstance(cards, list) and len(cards) <= 20)
         with transaction(self.db):
@@ -39,9 +39,10 @@ class Drafts:
                 fields(item, "front back category quote")
                 quote = text(item["quote"], 500)
                 require(quote in current[1]["text"])
+                front, back, category = content(item)
                 self.db.execute("""INSERT INTO drafts(id,document_id,section,front,back,category,quote)
                     VALUES (?,?,?,?,?,?,?) ON CONFLICT(document_id,front) DO NOTHING""",
-                    (new_id(), key, index, *content(item), quote))
+                    (new_id(), key, index, front, back, preferred or category, quote))
             self.db.execute("INSERT INTO completed_sections VALUES (?,?)", (key, index))
 
     def list(self, p):

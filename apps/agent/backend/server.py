@@ -17,6 +17,7 @@ from .documents import Documents
 from .drafts import Drafts
 from .library import Library
 from .reviews import Reviews
+from .tasks import Tasks
 from .errors import Failure, check, require
 
 MAX_FRAME = 4 * 1024 * 1024
@@ -36,7 +37,9 @@ def response(request_id, **fields):
 
 
 class Backend:
-    def __init__(self, root, credentials_fd=None):
+    def __init__(self, root, credentials_fd=None, notify=None):
+        self.notify = notify or (lambda event: None)
+        self.tasks = None
         self.root = root
         self.instance = str(uuid.uuid4())
         self.channel = NativeChannel(credentials_fd, self.instance) if credentials_fd is not None else None
@@ -72,6 +75,8 @@ class Backend:
                              "document.get": documents.get, "draft.list": drafts.list,
                              "draft.accept": drafts.accept, "card.citation": drafts.citation})
         self.methods.update(self.operations.methods())
+        self.tasks = Tasks(self.store.db, drafts, self.operations.settings, self.instance, self.notify)
+        self.methods.update(self.tasks.methods())
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,
                 "methods": sorted(self.methods)}
@@ -88,8 +93,11 @@ class Backend:
         if asyncio.iscoroutine(result):
             result = await result
         if method == "backup.restore":
+            self.tasks.reset()
             self.operations.reset()
             self.reviews.pending.clear()
+        elif method == "settings.save" and params["kind"] == "text":
+            self.tasks.cancel_all()
         return result
 
     async def handle(self, frame):
@@ -126,16 +134,22 @@ class Backend:
 
 
 async def serve(workspace, credentials_fd):
-    app = Backend(workspace, credentials_fd)
+    def write(data):
+        sys.stdout.buffer.write(data + b"\n")
+        sys.stdout.buffer.flush()
+
+    def notify(event):
+        if not app.stopping:
+            write(encode({"jsonrpc": "2.0", "method": "task.event", "params": event}))
+
+    app = Backend(workspace, credentials_fd, notify)
     source = sys.stdin.buffer
     if isinstance(source, io.RawIOBase):
         source = io.BufferedReader(source)
     pending = set()
 
     async def respond(frame):
-        reply = await app.handle(frame)
-        sys.stdout.buffer.write(reply + b"\n")
-        sys.stdout.buffer.flush()
+        write(await app.handle(frame))
 
     try:
         while not app.stopping:
@@ -150,7 +164,10 @@ async def serve(workspace, credentials_fd):
             # Dispatch control commands (notably shutdown) before blocking on stdin again.
             await asyncio.sleep(0)
     finally:
+        app.stopping = True
         app.operations.reset()
+        if app.tasks:
+            await app.tasks.close()
         for job in pending:
             job.cancel()
         await asyncio.gather(*pending, return_exceptions=True)

@@ -51,6 +51,42 @@ test('真实 Python 子进程通过 fd3 交接密钥，沿用原格式并隔离�
   } finally { await backend.close() }
 })
 
+test('旧版设置可读，解密失败时禁止外发，仍可离线翻面和自评', async () => {
+  await mkdir(join(dataDir, 'migration-v2'))
+  const encrypted = storage.encryptString('old-test-value').toString('base64')
+  const server = createServer((_req, res) => { res.writeHead(500).end() })
+  const received = vi.fn()
+  server.on('request', received)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const target = server.address()
+    if (!target || typeof target === 'string') throw new Error('回环服务未就绪')
+    const old = { base: 'http://127.0.0.1:' + target.port, model: 'old' }
+    await writeFile(file, JSON.stringify({ ...old, encrypted }), { mode: 0o600 })
+    const backend = await startBackend(command, dataDir, undefined, {
+      ...storage, decryptString: () => { throw new Error('private keychain detail') }
+    })
+    try {
+      expect(await backend.settings('text')).toEqual({ ...old, hasKey: true })
+      await expect(backend.probe(old)).rejects.toMatchObject({ code: -32010, message: '本地后端拒绝了请求' })
+      const deck = await backend.request('deck.create', { name: '本地' }) as { id: string }
+      const card = await backend.request('card.create', {
+        deckId: deck.id, front: '本地问题', back: '参考答案'
+      }) as { id: string; revision: number }
+      const result = await backend.runTask({
+        version: 1, taskId: randomUUID(), method: 'answer.grade', card, response: '我的回答'
+      })
+      expect(result).toMatchObject({ type: 'failed', code: 'model' })
+      expect(received).not.toHaveBeenCalled()
+      expect(await backend.request('card.answer', card)).toBe('参考答案')
+      const preview = await backend.request('review.preview', card) as { attempt: string }
+      expect(await backend.request('review.confirm', { attempt: preview.attempt, grade: 3 }))
+        .toEqual({ replayed: false })
+    } finally { await backend.close() }
+  } finally { server.closeAllConnections(); server.close() }
+})
+
 test('私有通道绑定实例、配置版本、地址、用途和时效，拒绝重放', async () => {
   await mkdir(join(dataDir, 'migration-v2'))
   const [client, server] = duplexPair()

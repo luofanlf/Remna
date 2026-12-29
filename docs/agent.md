@@ -1,6 +1,16 @@
 # Learning Agent 任务契约
 
-**目标为方案 B，实际运行仍是 M7。** 本文区分 Python 后端内部的任务约束和仍在使用的 v1。桌面通信见[后端协议](python-sidecar.md)，学习状态与迁移见[系统架构](architecture.md)，队列、证据和验收见[开发版](learning-agent.md)。
+**8H 已在隔离库运行方案 B，桌面仍使用 M7。** 本文区分 Python 后端内部的任务约束和仍在使用的 v1。桌面通信见[后端协议](python-sidecar.md)，学习状态与迁移见[系统架构](architecture.md)，队列、证据和验收见[开发版](learning-agent.md)。
+
+## 8H 代码入口
+
+跟一次制卡请求可以按下面的顺序阅读。
+
+1. [Electron 任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 将桌面任务转成一次 `task.start`。模型消息和工具参数不经过这个适配器。
+2. [Python 任务服务](../apps/agent/backend/tasks.py) 固定目标分类、原文与卡库正面快照，从第一个未完成段开始。批改分支只读指定版本的正背面。
+3. [Agent 循环与工具](../apps/agent/backend/core.py) 为每段建立独立消息历史，先检查整批工具，再按 ID 顺序追加结果。两条入口共用[提示词](../apps/agent/backend/prompts.py)。请求由 [HTTP 适配器](../apps/agent/backend/provider.py) 发出。
+4. [草稿服务](../apps/agent/backend/drafts.py) 检查当前位置、引文和字段，事务提交后才发布进度。用户确认入库和正式评级有单独的接口。
+5. 终态通知只含标识、阶段和必要的错误类别。桌面再通过 `task.status` 取批改反馈。丢失连接后以完成段和待审草稿对账，禁止自动重发模型请求。
 
 ## 目标契约 · M8 起
 

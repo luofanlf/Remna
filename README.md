@@ -2,7 +2,7 @@
 
 Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。用户导入自己的笔记，确认 AI 生成的卡片，用语音或文字回忆答案，再根据批改反馈选择下次复习时间。
 
-**M8 已在隔离目录完成 8B–8G，桌面应用仍运行 M7。** M8 将把 Electron 收窄为薄客户端，由随应用启动的 Python 本地后端统一管理卡库、FSRS、资料、备份、模型和 Agent。先在隔离库演练，再一次性交接正式库。下文开发命令和使用说明对应当前实现。已验证结果见[交付记录](docs/delivery.md)。
+**M8 已在隔离目录完成 8B–8H，桌面应用仍运行 M7。** M8 将把 Electron 收窄为薄客户端，由随应用启动的 Python 本地后端统一管理卡库、FSRS、资料、备份、模型和 Agent。先在隔离库演练，再一次性交接正式库。下文开发命令和使用说明对应当前实现。已验证结果见[交付记录](docs/delivery.md)。
 
 ## 开发文档
 
@@ -34,7 +34,7 @@ v2 迁移测试需要先将[固定版本的 PDF 依赖](apps/agent/requirements-
 python3 -m pip install --target apps/agent/dist/pdf -r apps/agent/requirements-pdf.txt
 ```
 
-退出开发窗口后可在仓库根目录执行下列检查。端到端测试需要可用的 macOS 图形会话。
+退出开发窗口后可在仓库根目录执行下列检查。模型相关测试只监听本机回环地址，使用模拟服务和临时数据。端到端测试需要可用的 macOS 图形会话。
 
 ```sh
 pnpm typecheck
@@ -53,6 +53,7 @@ pnpm e2e
 sh apps/desktop/scripts/sidecar.sh
 REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" python3 -B -m unittest discover -s apps/agent -p test_backend.py
 REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm test:migration
+REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm --filter remna test src/main/sidecar/credentials.test.ts src/main/sidecar/backend-tasks.test.ts
 ```
 
 ## 本机安装与打包

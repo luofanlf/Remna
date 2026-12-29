@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import type { Kind, Update } from '../../shared/ai'
 import { TaskError } from '../task-error'
+import { backendTasks } from './backend-tasks'
 import { attachCredentials, type NativeStorage } from './credentials'
 import { type agentCommand, maxFrame, openRpcTransport } from './transport'
 
@@ -111,8 +112,11 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
         throw error
       }
     }
+    const tasks = backendTasks(instanceId, request)
+    rpc.observeTasks(tasks)
     return {
       instanceId, methods: Object.freeze(methods), request,
+      runTask: tasks.runTask, cancelTask: tasks.cancelTask,
       settings: async (kind: Kind) => settings.parse(await request('settings.read', { kind }, 15_000)),
       configure: async (kind: Kind, update: Update) => settings.parse(await change(kind, update)),
       probe: async (update: Update, requestId: string = randomUUID()) =>
