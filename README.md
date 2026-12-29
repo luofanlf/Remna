@@ -10,6 +10,7 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 - [技术选型、进程边界与数据模型](docs/architecture.md)
 - [自研 Agent、制卡与批改协议](docs/agent.md)
 - [Python 伴随进程与通信协议](docs/python-sidecar.md)
+- [Remna Learning Agent 架构设计与开发计划（提案）](docs/learning-agent.md)
 - [开发顺序、检查点与验收清单](docs/plan.md)
 - [仓库协作与 Git 同步约定](AGENTS.md)
 
