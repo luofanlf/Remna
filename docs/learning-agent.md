@@ -1,6 +1,6 @@
 # Remna Learning Agent 三层架构与开发计划 · 开发版
 
-**M8J.1 已接入统一模型层。下一步是 M8J.2 通用内核。** 保留 M8J（`c4a0afa`）作为行为对照。第 3 节约定模型适配层、通用执行层和学习应用层的边界，第 9 节给出每步验证和交接要求。除明确注明的基线外，以下均为设计与验收目标。进度只在[总计划](plan.md)勾选。配套阅读[产品版](learning-agent-product.md)、[系统架构](architecture.md)、[桌面协议](python-sidecar.md)、[运行与工具契约](agent.md)及[交付记录](delivery.md)。
+**M8J.2 已接入通用内核。下一步是 M8J.3 学习层。** 保留 M8J（`c4a0afa`）作为行为对照。第 3 节约定模型适配层、通用执行层和学习应用层的边界，第 9 节给出每步验证和交接要求。除明确注明的基线外，以下均为设计与验收目标。进度只在[总计划](plan.md)勾选。配套阅读[产品版](learning-agent-product.md)、[系统架构](architecture.md)、[桌面协议](python-sidecar.md)、[运行与工具契约](agent.md)及[交付记录](delivery.md)。
 
 ## 1. 交付目标与不变量
 
@@ -55,7 +55,7 @@ M8J 已完成本机后端接管。沿用 Electron 启动的单个 Python 子进�
 | 当前位置 | 迁往哪里 | 必须留下的边界 |
 | --- | --- | --- |
 | M8J 时模型请求依赖备份模块，循环直接读取供应商字段 | 8J.1 已迁入 [ai](../apps/agent/ai/types.py)，统一模型类型、严格 JSON 解析与 HTTP 适配。旧入口已移除 | 保留重复键、无效数值、拒答和截断检查。原生凭据、地址授权、探测和独立语音业务留给相应服务 |
-| [core.py](../apps/agent/backend/core.py) 同时处理技能判断、反馈、资料工具和循环，引用复习模块 | 8J.2 提取执行机制。把 [提示词](../apps/agent/backend/prompts.py)、反馈解析和 `SectionTools` 迁到学习层，使用统一消息 | 内核不得反向导入业务校验或按 `GRADE_ANSWER`、`GENERATE_CARDS` 分支 |
+| M8J 的循环同时处理技能判断、反馈和资料工具 | 8J.2 已提取[执行机制](../apps/agent/agent_core/agent.py)，[学习技能](../apps/agent/learning_agent/skills.py)装配提示、反馈解析与资料工具 | 内核不得反向导入业务校验或按 `GRADE_ANSWER`、`GENERATE_CARDS` 分支 |
 | [tasks.py](../apps/agent/backend/tasks.py) 同时查 SQL、调用模型、切段、保存和发事件 | 8J.3 把入参解释和继续策略交给学习层，读写交给应用服务，状态与调度机制交给内核 | 任务适配器只处理受理、状态、取消和通知。禁止把旧的综合类原样移到新目录 |
 | [桌面任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 依赖受理、进度和终态 | 8J.4 用原有协议回放，无需客户端感知 Python 分层 | 保留主帧校验、任务 ID、能力握手、跳号对账和断线不重发 |
 

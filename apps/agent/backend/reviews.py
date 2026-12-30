@@ -18,14 +18,17 @@ def grading(p):
     result = p["result"]
     fields(result, "response feedback")
     require(isinstance(result["response"], str) and size(result["response"]) <= 20000)
-    fb = result["feedback"]
+    return {**result, "feedback": validate_feedback(result["feedback"])}
+
+
+def validate_feedback(fb):
     fields(fb, "verdict covered missing errors feedback suggestedRating")
     require(fb["verdict"] in ("correct", "partial", "incorrect", "uncertain"))
     require(fb["suggestedRating"] in ("again", "good", None))
     for key in ("covered", "missing", "errors"):
         require(isinstance(fb[key], list) and len(fb[key]) <= 30
                 and all(isinstance(x, str) and size(x) <= 1000 for x in fb[key]))
-    return {**result, "feedback": {**fb, "feedback": text(fb["feedback"], 3000)}}
+    return {**fb, "feedback": text(fb["feedback"], 3000)}
 
 
 class Reviews:

@@ -1,16 +1,17 @@
 """Business task lifecycle. Only this layer can turn model output into pending drafts."""
 import asyncio
 from collections import OrderedDict
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass
 from uuid import UUID
 
-from ai import ModelError, Usage
+from agent_core import Agent, AgentRun
+from ai import ModelError
+from learning_agent import skills
 
-from . import core
+from .reviews import validate_feedback
 from .documents import source
 from .errors import Failure, check, require
-from .inputs import fields, identifier, new_id, reference, size, text
+from .inputs import fields, identifier, reference, size, text
 
 
 def task_id(params):
@@ -25,9 +26,8 @@ class Task:
     kind: str
     seq: int = 0
     worker: object = None
-    call_id: str = ""
+    agent: Agent = None
     version: str = ""
-    usage_log: list[Optional[Usage]] = field(default_factory=list)
 
 
 class Tasks:
@@ -72,6 +72,7 @@ class Tasks:
 
     def revoke(self, task):
         self.finish(task, "cancelled")
+        task.agent.abort()
         task.worker.cancel()
 
     def cancel(self, p):
@@ -116,6 +117,7 @@ class Tasks:
             ref = reference(p["card"])
             args = ref, {**self.card(ref), "response": text(p["response"], 20000)}
             action = self.grade
+            rounds = requests = 1
         else:
             fields(p, "taskId kind documentId preferred instruction")
             require(isinstance(p["instruction"], str) and size(p["instruction"]) <= 500)
@@ -129,10 +131,12 @@ class Tasks:
             fronts = tuple(row[0] for row in self.db.execute("SELECT front FROM cards ORDER BY created_at,rowid"))
             args = p, sections, start, name, decks, fronts
             action = self.generate
+            rounds, requests = 5 * (len(sections) - start), 6 * (len(sections) - start)
         task = Task(task_id(p), kind)
         check(task.key not in self.latest and len(self.workers) < 8)
         if kind in self.active:
             self.revoke(self.active[kind])
+        task.agent = self.agent(task, rounds, requests)
         self.active[kind] = task
         self.event(task, "started")
         task.worker = asyncio.create_task(self.perform(task, action, args))
@@ -164,30 +168,25 @@ class Tasks:
         except Exception:
             self.finish(task, "failed", code="internal")
 
-    async def call(self, task, skill, data, tools=None):
-        task.call_id = call_id = new_id()
+    def agent(self, task, rounds, requests):
+        run = AgentRun(task.key, rounds, requests)
 
         async def complete(request):
             self.guard(task)
-            check(task.call_id == call_id)
             if not task.version:
                 task.version = (await self.settings.stored("text"))["version"]
-            client = await self.settings.text_client("chat", version=task.version, usage_log=task.usage_log)
+            client = await self.settings.text_client("chat", version=task.version, usage_log=run.usage_log)
             self.guard(task)
             reply = await client.complete(request)
             self.guard(task)
             check(task.version == (await self.settings.stored("text"))["version"])
             self.guard(task)
-            check(task.call_id == call_id)
             return reply
 
-        try:
-            return await asyncio.wait_for(core.run(skill, data, complete, tools), skill.seconds)
-        finally:
-            task.call_id = ""
+        return Agent(run, complete)
 
     async def grade(self, task, ref, data):
-        result = await self.call(task, core.GRADE_ANSWER, data)
+        result = await skills.grade(task.agent, data, validate_feedback)
         self.guard(task)
         self.card(ref)
         return {"feedback": result}
@@ -198,8 +197,8 @@ class Tasks:
             check(self.preferred(params["preferred"]) == name)
             section = sections[index]
             data = {"preferred": name, "request": params["instruction"], "section": section}
-            tools = core.SectionTools(section, decks, fronts)
-            cards = await self.call(task, core.GENERATE_CARDS, data, tools)
+            tools = skills.section_tools(section, decks, fronts)
+            cards = await skills.generate(task.agent, data, tools)
             self.guard(task)
             check(self.preferred(params["preferred"]) == name)
             self.drafts.save(params["documentId"], index, cards, preferred=name)

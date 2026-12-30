@@ -2,13 +2,13 @@
 
 **M8J 已启用唯一的 Python 任务服务。** 桌面通信见[后端协议](python-sidecar.md)，学习状态与迁移见[系统架构](architecture.md)，后续的引导、会话和验收见[开发版](learning-agent.md)。
 
-## M8J.1 当前代码入口
+## M8J.2 当前代码入口
 
 跟一次制卡请求可以按下面的顺序阅读。
 
 1. [Electron 任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 将桌面任务转成一次 `task.start`。模型消息和工具参数不经过这个适配器。
 2. [Python 任务服务](../apps/agent/backend/tasks.py) 固定目标分类、原文与卡库正面快照，从第一个未完成段开始。批改分支只读指定版本的正背面。
-3. [Agent 循环与工具](../apps/agent/backend/core.py) 为每段建立独立消息历史，先检查整批工具，再按模型返回顺序追加结果并用 ID 配对。两条入口共用[提示词](../apps/agent/backend/prompts.py)。请求由 [共享 HTTP 传输层](../apps/agent/ai/transport.py) 发出。
+3. [通用循环](../apps/agent/agent_core/agent.py) 为每段建立独立消息历史，先检查整批工具，再按模型返回顺序追加结果并用 ID 配对。两条入口共用[学习技能](../apps/agent/learning_agent/skills.py)和[提示词](../apps/agent/learning_agent/prompts.py)。请求由 [共享 HTTP 传输层](../apps/agent/ai/transport.py) 发出。
 4. [草稿服务](../apps/agent/backend/drafts.py) 检查当前位置、引文和字段，事务提交后才发布进度。用户确认入库和正式评级有单独的接口。
 5. 终态通知只含标识、阶段和必要的错误类别。桌面再通过 `task.status` 取批改反馈。丢失连接后以完成段和待审草稿对账，禁止自动重发模型请求。
 
@@ -38,7 +38,7 @@ Electron 向 Python 发起整项工作。Python 应用服务读取已授权的�
 - **工具范围**　`read_document` 只读当前段。`list_decks` 最多返回 60 个分类名。`search_cards` 接受最多 80 个单位的关键词，返回最多 8 个匹配正面，每条最多 200 个单位。无背面、任意文件、网络和写库工具。
 - **进度**　每段最多返回 20 张候选，按原文逐字核查。合法空段也标记完成。校验失败整段不提交，重开后由用户决定是否继续。取消先撤销写入资格，任务结束后不会自动重发。
 
-## 三层运行契约（M8J.1 已接入模型层）
+## 三层运行契约（M8J.2 已接入通用内核）
 
 `task.start` 继续表示一次桌面操作。经 Python 适配器校验后，学习层用 `LearningAgent.prompt` 把业务目标转换成受限运行。内核的 `Agent.prompt` 仅接收准备好的通用输入。两者都是进程内接口。桌面不能上传系统消息、工具实现、任意模型请求或自定义权限。
 
