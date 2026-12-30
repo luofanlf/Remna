@@ -119,6 +119,8 @@ class ProviderTest(Loopback):
         first, second = [json.loads(body) for _, body in self.requests]
         self.assertEqual([tool["function"]["name"] for tool in first.pop("tools")],
                          ["list_decks", "read_document", "search_cards", "get_document_progress", "save_drafts"])
+        self.assertIs(first["stream"], True)
+        self.assertIs(second["stream"], True)
         self.assertNotIn("tools", second)
         self.assertTrue(json.loads(first["messages"][1]["content"])["section"]["partial"])
         self.assertEqual(json.loads(second["messages"][1]["content"])["section"], self.section().source)

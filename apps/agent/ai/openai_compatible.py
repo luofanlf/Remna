@@ -1,11 +1,12 @@
 """OpenAI Chat Completions wire format. One send per complete(), no retry policy."""
-from typing import Optional
+import asyncio
+from typing import AsyncIterator, Optional
 
 from .codec import decode, encode
 from .errors import ModelError
 from .transport import Exchange
-from .types import (Message, Model, ModelRequest, ModelResponse, TextMessage, Tool,
-                    ToolCall, ToolResult, Usage)
+from .types import (Done, Message, Model, ModelEvent, ModelRequest, ModelResponse, TextDelta,
+                    TextMessage, Tool, ToolCall, ToolCallDelta, ToolResult, Usage)
 
 
 def _units(value):
@@ -53,6 +54,89 @@ def _usage(raw) -> Optional[Usage]:
     return Usage(*values) if any(value is not None for value in values) else None
 
 
+class _Stream:
+    """Reassemble exactly one choice. Argument fragments are never executable."""
+
+    def __init__(self, request, emit):
+        self.request = request
+        self.emit = emit
+        self.content = []
+        self.calls = {}
+        self.sizes = {}
+        self.reason = None
+        self.usage = None
+
+    async def feed(self, item):
+        if "error" in item:
+            raise ModelError()
+        self.usage = _usage(item.get("usage")) or self.usage
+        choices = item.get("choices")
+        if choices == [] and item.get("usage") is not None:
+            return
+        if (self.reason is not None or not isinstance(choices, list) or len(choices) != 1
+                or not isinstance(choices[0], dict) or choices[0].get("index", 0) != 0):
+            raise ModelError()
+        choice = choices[0]
+        delta = choice.get("delta")
+        self.reason = choice.get("finish_reason")
+        if self.reason == "length":
+            raise ModelError(reason="truncated")
+        if (not isinstance(delta, dict) or self.reason not in (None, "stop", "tool_calls")
+                or delta.get("role", "assistant") != "assistant" or "function_call" in delta):
+            raise ModelError()
+        if delta.get("refusal"):
+            raise ModelError(reason="refused")
+        content = delta.get("content")
+        if content is not None:
+            if not isinstance(content, str):
+                raise ModelError()
+            if content:
+                self.content.append(content)
+                await self.emit(TextDelta(content))
+        calls = delta.get("tool_calls")
+        if calls is not None:
+            if not isinstance(calls, list) or (calls and not self.request.tools):
+                raise ModelError()
+            for call in calls:
+                await self._append(call)
+
+    async def _append(self, part):
+        if not isinstance(part, dict):
+            raise ModelError()
+        index, fn = part.get("index"), part.get("function", {})
+        if (type(index) is not int or not 0 <= index < self.request.max_tool_calls or not isinstance(fn, dict)
+                or part.get("type") not in (None, "function")):
+            raise ModelError()
+        call = self.calls.setdefault(index, {"function": {"arguments": []}})
+        for target, key, value in ((call, "id", part.get("id")), (call, "type", part.get("type")),
+                                   (call["function"], "name", fn.get("name"))):
+            if value is not None:
+                if not isinstance(value, str) or (key in target and target[key] != value):
+                    raise ModelError()
+                target[key] = value
+        args = fn.get("arguments")
+        if args is not None:
+            if not isinstance(args, str):
+                raise ModelError()
+            self.sizes[index] = self.sizes.get(index, 0) + _units(args)
+            if self.sizes[index] > self.request.max_argument_units:
+                raise ModelError()
+            if args:
+                call["function"]["arguments"].append(args)
+                await self.emit(ToolCallDelta(index, args))
+
+    def finish(self):
+        if (self.reason != ("tool_calls" if self.calls else "stop")
+                or set(self.calls) != set(range(len(self.calls)))):
+            raise ModelError()
+        calls = [self.calls[i] for i in range(len(self.calls))]
+        for call in calls:
+            fn = call["function"]
+            fn["arguments"] = "".join(fn["arguments"])
+        return {"choices": [{"message": {"content": "".join(self.content) if self.content else None,
+                                         "tool_calls": calls}, "finish_reason": self.reason}]}
+
+
 class OpenAICompatible:
     """Bind a trusted endpoint for the duration of a request or capability probe."""
 
@@ -63,7 +147,7 @@ class OpenAICompatible:
         self._key = key
         self._usage_log = usage_log
 
-    async def _send(self, request: ModelRequest, **options):
+    async def _send(self, request: ModelRequest, stream=None, **options):
         messages = [_message(item) for item in request.messages]
         if request.max_message_units is not None and _units(encode(messages)) > request.max_message_units:
             raise ModelError()
@@ -76,14 +160,21 @@ class OpenAICompatible:
                     "name": tool.name, "description": tool.description, "parameters": tool.parameters}}
                 for tool in request.tools
             ]
+        if stream is not None:
+            payload["stream"] = True
         exchange = Exchange()
         usage = None
         try:
             result = await exchange.request(self.base + "/chat/completions", self._key,
-                                            "application/json", encode(payload).encode())
+                                            "application/json", encode(payload).encode(),
+                                            stream.feed if stream else None)
+            if result is None:
+                result = stream.finish()
             usage = _usage(result.get("usage"))
         finally:
             # Count even cancelled, failed or rejected replies, but never a local preflight failure.
+            if stream and stream.usage:
+                usage = stream.usage
             if exchange.sent and self._usage_log is not None:
                 self._usage_log.append(usage)
 
@@ -101,18 +192,59 @@ class OpenAICompatible:
         calls = message.get("tool_calls", [])
         content = message.get("content")
         if (message.get("role", "assistant") != "assistant" or "function_call" in message
-                or not isinstance(calls, list) or (calls and not request.tools)
+                or not isinstance(calls, list) or len(calls) > request.max_tool_calls
+                or (calls and not request.tools)
                 or (reason == "tool_calls" and not calls)
                 or (content is not None and not isinstance(content, str))
                 or (content is None and not calls)):
             raise ModelError()
         return content, calls, reason, usage
 
-    async def complete(self, request: ModelRequest) -> ModelResponse:
-        content, calls, reason, usage = await self._send(request)
+    async def _response(self, request, stream=None):
+        content, calls, reason, usage = await self._send(request, stream)
         parsed = tuple(_tool_call(item, request.max_argument_units) for item in calls)
         stop = "tool_use" if parsed else "stop" if reason == "stop" else "unknown"
         return ModelResponse(content, parsed, stop, usage)
+
+    async def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
+        """Emit partial updates and exactly one Done, or raise without a final result."""
+        if not self.model.supports_stream:
+            yield Done(await self._response(request))
+            return
+        queue = asyncio.Queue(maxsize=16)
+
+        async def produce():
+            try:
+                result = await self._response(request, _Stream(request, queue.put))
+            except Exception as exc:
+                await queue.put(exc)
+            else:
+                await queue.put(Done(result))
+
+        task = asyncio.create_task(produce())
+        try:
+            while True:
+                item = await queue.get()
+                if isinstance(item, Exception):
+                    raise item
+                yield item
+                if isinstance(item, Done):
+                    return
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def complete(self, request: ModelRequest) -> ModelResponse:
+        events = self.stream(request)
+        try:
+            async for event in events:
+                if isinstance(event, Done):
+                    return event.response
+                if request.on_delta:
+                    request.on_delta(event)
+        finally:
+            await events.aclose()
+        raise ModelError()
 
     async def probe(self) -> tuple[bool, bool]:
         """Require plain text. JSON and tool recognition are independent, optional checks."""

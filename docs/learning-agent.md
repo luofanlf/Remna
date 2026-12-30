@@ -384,7 +384,7 @@ Python 存储层沿用 [schema.py](../apps/agent/backend/schema.py) 的顺序迁
 
 #### 8J.1 模型适配层
 
-**已交付**　[独立测试](../apps/agent/test_ai.py)可仅用 `ai/` 与标准库回放模型通信。学习循环注入 `Complete`。适配器负责协议转换与请求级用量，业务继续判断权限、重试和提交。`supports_stream` 当前为假，11B 再接入流式响应。对照结果见[交付记录](delivery.md)。
+**已交付**　[独立测试](../apps/agent/test_ai.py)可仅用 `ai/` 与标准库回放模型通信。学习循环注入 `Complete`。适配器负责协议转换与请求级用量，业务继续判断权限、重试和提交。M8J.5a 已接入 OpenAI 兼容的 SSE 流，`supports_stream` 控制请求方式。11B 复用它接收面试题。对照结果见[交付记录](delivery.md)。
 
 1. **固定对照。** 从 [Provider 测试](../apps/agent/test_provider.py)、[循环测试](../apps/agent/test_core.py)和[合成输入](../tests/fixtures/learning.json)采集单卡批改、制卡直接回复、两工具调用、去工具兼容请求、探测和转写轨迹。只比较合成数据，记录 HTTP 请求次数、消息顺序、取消与错误类别。
 2. **提取与接回。** 在 `ai` 定义统一请求与回复，提供 `complete`，让现有调用方使用同一个 OpenAI 兼容适配器。先保留同步等待完整回复的体验。为 `stream` 预留能力标记和最终结果契约，M8 不创建空实现。沿用端点校验、无重定向、超时、取消、大小和凭据保护。识别服务错误和是否截断，具体重试由上层决定。转写沿用现有独立入口，避免复制 HTTP 实现。

@@ -1,5 +1,5 @@
 """Values exchanged with a model. Credentials and executable tools stay outside."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal, Optional, Union
 
 
@@ -52,6 +52,24 @@ class ModelResponse:
     usage: Optional[Usage] = None
 
 
+@dataclass(frozen=True)
+class TextDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class ToolCallDelta:
+    index: int
+    arguments: str
+
+
+@dataclass(frozen=True)
+class Done:
+    response: ModelResponse
+
+
+Delta = Union[TextDelta, ToolCallDelta]
+ModelEvent = Union[Delta, Done]
 Message = Union[TextMessage, ModelResponse, ToolResult]
 
 
@@ -61,6 +79,8 @@ class ModelRequest:
     tools: tuple[Tool, ...] = ()
     max_message_units: Optional[int] = None
     max_argument_units: int = 4096
+    max_tool_calls: int = 6
+    on_delta: Optional[Callable[[Delta], None]] = field(default=None, repr=False, compare=False)
 
 
 Complete = Callable[[ModelRequest], Awaitable[ModelResponse]]

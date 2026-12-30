@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from ai import (Model, ModelError, ModelRequest, ModelResponse, TextMessage, Tool,
+from ai import (Done, TextDelta, ToolCallDelta, Model, ModelError, ModelRequest, ModelResponse, TextMessage, Tool,
                 ToolCall, ToolResult, Usage, transport)
 from ai.openai_compatible import OpenAICompatible
 
@@ -146,3 +146,109 @@ class ModelTest(Loopback):
             self.assertEqual(self.log, [None, None])
         finally:
             self.release.set()
+
+
+def frame(delta, reason=None):
+    item = {"choices": [{"index": 0, "delta": delta, "finish_reason": reason}]}
+    return b"data: " + json.dumps(item, ensure_ascii=False).encode() + b"\r\n\r\n"
+
+
+END = b"data: [DONE]\n\n"
+
+
+class StreamTest(Loopback):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.log = []
+        self.client = OpenAICompatible(self.base, Model("mock", supports_stream=True), "", usage_log=self.log)
+        self.events = []
+        self.request = ModelRequest((TextMessage("user", "hi"),), (Tool("ping", "", {}),),
+                                    on_delta=self.events.append)
+        self.blocks = []
+        self.closed = asyncio.Event()
+
+    async def receive(self, reader, writer):
+        try:
+            header = await reader.readuntil(b"\r\n\r\n")
+            length = next(int(h.split(b":")[1]) for h in header.splitlines()
+                          if h.lower().startswith(b"content-length:"))
+            self.requests.append((header, json.loads(await reader.readexactly(length))))
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\r\n")
+            for block in self.blocks:
+                if block is None:
+                    await reader.read()
+                    self.closed.set()
+                    return
+                if block == b"":
+                    await self.release.wait()
+                writer.write(block)
+                await writer.drain()
+                await asyncio.sleep(0)
+        except OSError:
+            pass
+        finally:
+            writer.close()
+
+    async def test_first_text_before_end_and_one_usage(self):
+        data = b": keepalive\r\n\r\n" + frame({"role": "assistant", "reasoning_content": "private"})
+        data += frame({"content": "答📚"}).replace(b'{"choices":', b'{\ndata: "choices":')
+        self.blocks = [bytes([byte]) for byte in data] + [
+            b"", frame({"content": "案"}, "stop"), b'data: {"usage":{"total_tokens":9},"choices":[]}\n\n', END]
+        events = self.client.stream(self.request)
+        try:
+            first = await asyncio.wait_for(events.__anext__(), 2)
+            self.assertEqual(first, TextDelta("答📚"))
+            self.assertEqual(self.log, [])
+            self.assertIn(b"text/event-stream", self.requests[0][0])
+            self.assertIs(self.requests[0][1]["stream"], True)
+        finally:
+            self.release.set()
+        rest = [item async for item in events]
+        self.assertEqual(rest, [TextDelta("案"), Done(ModelResponse(
+            "答📚案", stop_reason="stop", usage=Usage(total_tokens=9)))])
+        self.assertEqual(self.log, [Usage(total_tokens=9)])
+        self.assertEqual(len(self.requests), 1)
+
+    async def test_interleaved_arguments(self):
+        def part(index, text):
+            return {"index": index, "function": {"arguments": text}}
+
+        self.blocks = [frame({"tool_calls": [
+            {"index": i, "id": str(i), "type": "function", "function": {"name": "ping", "arguments": "{"}}
+            for i in (1, 0)]}), frame({"tool_calls": [part(0, "}"), part(1, '"x":2}')]}, "tool_calls"), END]
+        result = await self.client.complete(self.request)
+        self.assertEqual(result.tool_calls, (ToolCall("0", "ping", {}), ToolCall("1", "ping", {"x": 2})))
+        self.assertEqual(self.events, [ToolCallDelta(1, "{"), ToolCallDelta(0, "{"),
+                                       ToolCallDelta(0, "}"), ToolCallDelta(1, '"x":2}')])
+        self.assertEqual(self.log, [None])
+
+    async def test_invalid_streams_never_finish_or_retry(self):
+        valid = frame({"content": "ok"}, "stop")
+        call = {"index": 0, "id": "a", "type": "function", "function": {"name": "ping", "arguments": "{"}}
+        cases = [[valid], [END], [valid, valid, END], [frame({"content": "ok"}), END],
+                 [frame({"refusal": "private"}), END], [frame({}, "length"), END],
+                 [b"data: broken\n\n", END], [b'data: {"error":{}}\n\n', END],
+                 [frame({"tool_calls": [call]}, "tool_calls"), END],
+                 [frame({"tool_calls": [dict(call, index=-1)]}), END],
+                 [frame({"tool_calls": [dict(call, function={"arguments": "x"*4097})]}), END]]
+        for self.blocks in cases:
+            with self.assertRaises(ModelError):
+                await self.client.complete(self.request)
+        self.assertEqual(len(self.requests), len(cases))
+        self.assertEqual(self.log, [None] * len(cases))
+        with patch.object(transport, "MAX_REPLY", 10), self.assertRaises(ModelError):
+            self.blocks = [valid, END]
+            await self.client.complete(self.request)
+
+    async def test_abort_and_deadline_close_active_socket(self):
+        self.blocks = [frame({"content": "partial"}), None]
+        events = self.client.stream(self.request)
+        self.assertEqual(await events.__anext__(), TextDelta("partial"))
+        await events.aclose()
+        await asyncio.wait_for(self.closed.wait(), 2)
+        self.closed.clear()
+        with patch.object(transport, "TIMEOUT", 0.2), self.assertRaises(ModelError) as error:
+            await self.client.complete(self.request)
+        self.assertEqual(error.exception.reason, "timeout")
+        await asyncio.wait_for(self.closed.wait(), 2)
+        self.assertEqual(self.log, [None, None])

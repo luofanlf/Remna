@@ -125,7 +125,7 @@ class Settings:
 
     async def text_client(self, purpose, *, update=None, version=None, usage_log=None):
         base, name, key = await self.resolve("text", purpose, update, version)
-        return OpenAICompatible(base, Model(name), key, usage_log=usage_log)
+        return OpenAICompatible(base, Model(name, supports_stream=purpose == "chat"), key, usage_log=usage_log)
 
     async def resolve(self, kind, purpose, update=None, version=None):
         record = await self.stored(kind)
