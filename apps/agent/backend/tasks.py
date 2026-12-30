@@ -4,17 +4,25 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from uuid import UUID
 
+from agent_core.steering import Conflict
 from ai import ModelError
 from learning_agent.agent import Job
 
 from .errors import Failure, check, require
-from .inputs import fields
+from .documents import document_id
+from .inputs import fields, integer, size
+
+
+def uuid_value(key):
+    try:
+        require(isinstance(key, str) and str(UUID(key)) == key)
+    except ValueError:
+        require(False)
+    return key
 
 
 def task_id(params):
-    key = params["taskId"]
-    require(isinstance(key, str) and str(UUID(key)) == key)
-    return key
+    return uuid_value(params["taskId"])
 
 
 @dataclass
@@ -39,7 +47,35 @@ class Tasks:
         self.workers = set()
 
     def methods(self):
-        return {"task.start": self.start, "task.status": self.status, "task.cancel": self.cancel}
+        return {"task.start": self.start, "task.status": self.status, "task.cancel": self.cancel,
+                "task.steering": self.steering, "task.steer": self.steer}
+
+    def _directions(self, p):
+        key = task_id(p)
+        document = document_id(p["documentId"])
+        task = next((item for item in self.active.values() if item.key == key), None)
+        check(task and task.job.document_id == document and task.job.steering is not None)
+        return task.job.steering
+
+    @staticmethod
+    def _snapshot(state):
+        return dict(revision=state.revision, active=state.active, pending=state.pending,
+                    nextSection=state.next_step)
+
+    def steering(self, p):
+        fields(p, "taskId documentId")
+        return self._snapshot(self._directions(p).state)
+
+    def steer(self, p):
+        fields(p, "taskId documentId operationId expectedRevision instruction")
+        operation = uuid_value(p["operationId"])
+        expected = integer(p["expectedRevision"])
+        value = p["instruction"]
+        require(value is None or (isinstance(value, str) and size(value) <= 500))
+        try:
+            return self._snapshot(self._directions(p).update(operation, expected, value))
+        except Conflict:
+            raise Failure(-32004, "State conflict") from None
 
     def event(self, task, phase, **data):
         task.seq += 1
@@ -54,6 +90,8 @@ class Tasks:
         if self.active.get(task.job.scope) is not task:
             return
         del self.active[task.job.scope]
+        if task.job.steering is not None:
+            task.job.steering.close()
         self.event(task, phase, **data)
         self.finished[task.key] = None
         if len(self.finished) > 64:

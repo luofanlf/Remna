@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Batch, Draft, Source } from '../shared/document'
+import { DirectionEditor } from './DirectionEditor'
 import { change, navigate, useView } from './store'
 
 interface Row extends Draft { selected: boolean }
@@ -12,6 +13,7 @@ export function DraftList({ source, service, close }: { source: Source; service:
   const [instruction, setInstruction] = useState('')
   const [ready, setReady] = useState(false)
   const [running, setRunning] = useState(false)
+  const [started, setStarted] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const run = useRef<string | null>(null)
@@ -62,6 +64,7 @@ export function DraftList({ source, service, close }: { source: Source; service:
       const result = await window.remna.runTask({
         version: 1, method: 'cards.generate', taskId, documentId: source.id, preferred, instruction
       }, update => {
+        if (update.type === 'started' && run.current === taskId) setStarted(taskId)
         if (update.type === 'progress' && update.completed < update.total && run.current === taskId) {
           // The terminal refresh below retries any failed intermediate read.
           void refresh().catch(() => {})
@@ -77,6 +80,7 @@ export function DraftList({ source, service, close }: { source: Source; service:
       }
     } finally {
       if (run.current === taskId) {
+        setStarted('')
         setRunning(false)
         run.current = null
       }
@@ -108,8 +112,9 @@ export function DraftList({ source, service, close }: { source: Source; service:
         <option value="">AI 建议分类</option>
         {library.decks.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
       </select></label>
-      <label>出题要求<input maxLength={500} placeholder="例如，重点考察底层原理" disabled={running}
-        value={instruction} onChange={e => setInstruction(e.target.value)} /></label>
+      {started ? <DirectionEditor key={started} taskId={started} documentId={source.id} completed={completed} />
+        : <label>出题要求<input maxLength={500} placeholder="例如，重点考察底层原理" disabled={running}
+            value={instruction} onChange={e => setInstruction(e.target.value)} /></label>}
       <small>共 {total} 段，已完成 {completed} 段。{service
         ? <>生成时向 {service} 发送当前片段、出题要求、分类和匹配的题目摘要。</>
         : '资料已保存在本机。配置文本模型后即可生成卡片。'}</small>

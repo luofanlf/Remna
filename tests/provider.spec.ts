@@ -28,6 +28,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
   const event = (delta: object, finish_reason: string | null = null) =>
     'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
   const end = 'data: [DONE]\n\n'
+  const directions: string[] = []
   let secondSections = 0
   let releaseSection!: () => void
   const paused = new Promise<void>(resolve => { releaseSection = resolve })
@@ -62,6 +63,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
         return
       }
       const source = section.partial ? JSON.parse(payload.messages.at(-1).content) : section
+      directions.push(JSON.parse(payload.messages[1].content).request)
       const second = source.text.includes('AOF')
       if (!second) firstSections++
       if (second && ++secondSections === 1) await paused
@@ -301,9 +303,22 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
             return window.remna.batch(doc.id)
           })
           expect(beforeSave).toEqual({ completed: 0, cards: [] })
+          await button('调整方向').click()
+          await page.getByLabel('后续出题要求').fill('只考概念')
+          await button('确认调整').click()
+          await expect(page.getByText('从第 2 段起使用新要求 · 只考概念')).toBeVisible()
+          await button('撤回调整').click()
+          await expect(button('撤回调整')).toHaveCount(0)
+          await button('调整方向').click()
+          await page.getByLabel('后续出题要求').fill('重点考 AOF')
+          await button('确认调整').click()
+          await expect(page.getByText('从第 2 段起使用新要求 · 重点考 AOF')).toBeVisible()
           resumeCards!()
           await expect.poll(() => secondSections).toBe(1)
           await expect(page.getByText(/已完成 1 段/)).toBeVisible()
+          await expect(page.getByText('当前要求 · 重点考 AOF')).toBeVisible()
+          await expect(button('调整方向')).toHaveCount(0)
+          expect(directions).toEqual(['', '重点考 AOF'])
           const firstBack = page.getByRole('textbox', { name: '背面' }).first()
           await expect(firstBack).toHaveValue('快照📚示例')
           await firstBack.fill('编辑后的答案')
@@ -318,6 +333,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await page.getByRole('checkbox').last().uncheck()
           expect(firstSections).toBe(1)
           expect(secondSections).toBe(3)
+          expect(directions).toEqual(['', '重点考 AOF', '', ''])
           await expect(firstBack).toHaveValue('编辑后的答案')
           const doc = await page.evaluate(async () => (await window.remna.documents()).find(item => item.title.startsWith('RDB'))!)
           const batch = await page.evaluate(id => window.remna.batch(id), doc.id)

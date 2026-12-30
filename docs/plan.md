@@ -91,9 +91,9 @@
 
 ### M8K · 资料引导
 
-- [ ] **8K 资料制卡 Steering**　由 `agent_core` 提供排队、替换、撤回和过期机制，`learning_agent` 在下一段冻结输入前应用方向。定义 Follow-up 的完成条件。
+- [x] **8K 资料制卡 Steering**　由 `agent_core` 提供排队、替换、撤回和过期机制，`learning_agent` 在下一段冻结输入前应用方向。定义 Follow-up 的完成条件。
 
-**下一步**　先完成 M8K。M9 只给现有 Learning Agent 一个工作目录和四个只读工具。用户选文件夹，模型自己决定是否查文件、查哪里、读多少。没有预扫描、索引、排序、代码片段审批或独立的代码检索系统。M10 处理会话，M11 才接项目面试制卡。后续范围以本计划、[开发版](learning-agent.md)和[产品版](learning-agent-product.md)为准。
+**下一步**　M9 只给现有 Learning Agent 一个工作目录和四个只读工具。用户选文件夹，模型自己决定是否查文件、查哪里、读多少。没有预扫描、索引、排序、代码片段审批或独立的代码检索系统。M10 处理会话，M11 才接项目面试制卡。后续范围以本计划、[开发版](learning-agent.md)和[产品版](learning-agent-product.md)为准。
 
 ## M9 · Workspace 与四个只读工具
 

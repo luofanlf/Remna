@@ -24,8 +24,11 @@ test('桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回值
   const { card } = baseline.grade
   const { documentId } = baseline.generate
   const endpoint = { base: 'https://example.invalid/v1', model: 'test' }
-  type Channel = keyof typeof baseline.channels
+  const channels = { ...baseline.channels, steering: 'agent:steering', steer: 'agent:steer' }
+  const target = { taskId: generate.taskId, documentId }
+  type Channel = keyof typeof channels
   const calls: { [K in Channel]: Parameters<Client[K]> } = {
+    steering: [target], steer: [{ ...target, operationId: grade.taskId, expectedRevision: 1, instruction: null }],
     backup: [false], batch: [documentId], runTask: [generate], cancelTask: [generate.taskId],
     citation: [card.id], importDocument: ['笔记', new Uint8Array([1, 2]), 'txt', documentId],
     document: [documentId], documents: [], transcribe: [new Uint8Array([1, 2]), grade.taskId],
@@ -35,7 +38,7 @@ test('桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回值
   }
   expect(contextBridge.exposeInMainWorld).toHaveBeenCalledTimes(1)
   expect(name).toBe('remna')
-  expect(Object.keys(client).sort()).toEqual([...Object.keys(baseline.channels), 'onBackendState'].sort())
+  expect(Object.keys(client).sort()).toEqual([...Object.keys(channels), 'onBackendState'].sort())
   for (const method of Object.keys(calls) as Channel[]) {
     const args = calls[method]
     const reply = { method }
@@ -43,7 +46,7 @@ test('桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回值
     const result = Reflect.apply(client[method], client, args)
     expect(ipcRenderer.listenerCount(updateChannel)).toBe(0)
     expect(await result).toEqual(reply)
-    expect(invoke).toHaveBeenLastCalledWith(baseline.channels[method], ...args)
+    expect(invoke).toHaveBeenLastCalledWith(channels[method], ...args)
   }
   expect(invoke).toHaveBeenCalledTimes(Object.keys(calls).length)
 })

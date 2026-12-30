@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
 import { reference } from '../shared/library'
-import { taskSchema } from '../shared/tasks'
+import { steeringCommand, steeringState, steeringTarget, taskSchema } from '../shared/tasks'
 import { TaskError } from './task-error'
 import { BackendRpcError, type Backend } from './sidecar/backend'
 import { backup } from './sidecar/backup'
@@ -92,6 +92,13 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
       if (tasks.get(id) === client) tasks.delete(id)
     }
   })
+  for (const method of ['steering', 'steer'] as const) {
+    handle('agent:' + method, async (client, raw) => {
+      const params = (method === 'steer' ? steeringCommand : steeringTarget).parse(raw)
+      if (tasks.get(params.taskId) !== client) throw new TaskError('任务已结束', 'state')
+      return steeringState.parse(await client.request('task.' + method, params))
+    })
+  }
   handle('agent:cancel', async (client, raw) => {
     const id = z.uuid().parse(raw)
     if (tasks.get(id) === client) await client.cancelTask(id)

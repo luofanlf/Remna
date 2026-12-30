@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('remna', {
       if (onUpdate) ipcRenderer.removeListener('agent:update', listener)
     }
   },
+  steering: target => ipcRenderer.invoke('agent:steering', target),
+  steer: command => ipcRenderer.invoke('agent:steer', command),
   cancelTask: taskId => ipcRenderer.invoke('agent:cancel', taskId),
   citation: id => ipcRenderer.invoke('citation', id),
   document: id => ipcRenderer.invoke('document', id),

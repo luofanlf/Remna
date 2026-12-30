@@ -1,8 +1,9 @@
 """Turn a trusted action into one cancellable job. No RPC, SQL or provider protocol."""
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Optional
 
 from agent_core import Agent, AgentRun
+from agent_core.steering import Steering
 from . import skills
 
 
@@ -11,6 +12,8 @@ class Job:
     scope: str
     agent: Agent
     execute: Callable
+    steering: Optional[Steering] = None
+    document_id: Optional[str] = None
 
     def abort(self):
         self.agent.abort()
@@ -55,11 +58,14 @@ class LearningAgent:
         remaining = material.total - material.completed
         run = AgentRun(run_id, remaining * 5, remaining * 6)
         agent = self._agent(run, material.authorize)
+        directions = Steering(material.instruction, material.completed + 1 if remaining else None)
 
         async def execute(progress):
             while material.completed < material.total:
                 run.check()
                 # Freeze a new input only after the last transaction has returned.
+                number = material.completed + 1
+                material.instruction = directions.freeze(number, number + 1 if number < material.total else None)
                 section = material.current()
                 cards = await skills.generate(agent, section)
                 run.check()
@@ -67,4 +73,4 @@ class LearningAgent:
                 progress(completed, material.total)
             return {}
 
-        return Job("cards.generate", agent, execute)
+        return Job("cards.generate", agent, execute, directions, material.key)

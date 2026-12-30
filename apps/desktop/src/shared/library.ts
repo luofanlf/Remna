@@ -1,4 +1,4 @@
-import type { Task, TaskResult, TaskUpdate } from './tasks'
+import type { SteeringCommand, SteeringState, SteeringTarget, Task, TaskResult, TaskUpdate } from './tasks'
 import type { Source, Batch, Citation, DocumentFormat, DocumentImport } from './document'
 import { feedbackSchema, type Kind, type Settings, type Update } from './ai'
 import { z } from 'zod'
@@ -71,6 +71,8 @@ declare global {
       backup: (restore: boolean) => Promise<string>
       batch: (documentId: string) => Promise<Batch>
       runTask: (task: Task, onUpdate?: (update: TaskUpdate) => void) => Promise<TaskResult>
+      steering: (target: SteeringTarget) => Promise<SteeringState>
+      steer: (command: SteeringCommand) => Promise<SteeringState>
       cancelTask: (taskId: string) => Promise<void>
       citation: (cardId: string) => Promise<Citation | null>
       document: (id: string) => Promise<Source>

@@ -300,7 +300,8 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.db.in_transaction)
             self.assertEqual(material.completed, completed)
             seen.append((completed, total))
-            material.instruction = "next section only"
+            if completed < total:
+                job.steering.update(new_id(), job.steering.state.revision, "next section only")
 
         replies = [batch(tool("read_document")), answer({"cards": []}), answer({"cards": []})]
         with patch.object(learning.services, "material", return_value=material), \
@@ -311,4 +312,71 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
                             for entry in model.await_args_list]
         self.assertEqual(instructions, ["只问 RDB", "只问 RDB", "next section only"])
         self.assertEqual(seen, [(1, 2), (2, 2)])
-        self.assertNotIn("task.steer", self.app.methods)
+        self.assertIsNone(job.steering.state.next_step)
+
+    async def test_steer_only_between_sections_and_never_into_the_next_job(self):
+        entered, resume = asyncio.Event(), asyncio.Event()
+        requests = []
+
+        async def chat(request):
+            data = json.loads(request.messages[1].content)
+            requests.append(data["request"])
+            if len(requests) == 1:
+                entered.set()
+                await resume.wait()
+                return batch(tool("read_document"))
+            if data["section"].get("partial") and len(request.messages) == 2:
+                return batch(tool("read_document"))
+            if data["progress"]["current"] == 3:
+                self.assertIsNone((await self.call("task.steering", **target))["nextSection"])
+                with self.assertRaises(Failure):
+                    await self.call("task.steer", **dict(command, operationId=new_id(), expectedRevision=7))
+            return answer({"cards": []})
+
+        doc = await self.call("document.import", title="三段", text="x" * 3800 + "\n\n" + "y" * 3800 + "\n\nend")
+        params = dict(self.generate, documentId=doc["id"])
+        with patch.object(OpenAICompatible, "complete", side_effect=chat):
+            key = await self.start(params)
+            target = dict(taskId=key, documentId=doc["id"])
+            await asyncio.wait_for(entered.wait(), 2)
+            state = await self.call("task.steering", **target)
+            self.assertEqual(state, dict(active="只问 RDB", pending=None, revision=1, nextSection=2))
+            command = dict(target, operationId=new_id(), expectedRevision=1, instruction="考 AOF")
+            receipt = await self.call("task.steer", **command)
+            self.assertEqual(receipt["pending"], "考 AOF")
+            for wrong in [dict(instruction="更改"), dict(operationId=new_id()), dict(documentId=self.key),
+                          dict(taskId=new_id()), dict(instruction="📚" * 251), dict(tool="read")]:
+                with self.assertRaises(Failure):
+                    await self.call("task.steer", **{**command, **wrong})
+            for revision, value in [(2, ""), (3, None), (4, "后续方向")]:
+                result = await self.call("task.steer", **dict(command, operationId=new_id(),
+                                                               expectedRevision=revision, instruction=value))
+                self.assertEqual(result["pending"], value)
+            self.assertEqual(await self.call("task.steer", **command), receipt)
+            self.assertEqual((await self.call("task.steering", **target))["pending"], "后续方向")
+            resume.set()
+            self.assertEqual((await self.wait(key))["type"], "completed")
+        self.assertEqual(requests, ["只问 RDB"] * 2 + ["后续方向"] * 3)
+        with self.assertRaises(Failure):
+            await self.call("task.steer", **command)
+
+    async def test_cancel_drops_pending_direction_and_grade_cannot_steer(self):
+        async def blocked(request):
+            await asyncio.Event().wait()
+
+        with patch.object(OpenAICompatible, "complete", side_effect=blocked):
+            key = await self.start(self.generate)
+            grade = await self.start(self.grade)
+            await asyncio.sleep(0)
+            with self.assertRaises(Failure):
+                await self.call("task.steering", taskId=grade, documentId=self.key)
+            target = dict(taskId=key, documentId=self.key)
+            snapshot = await self.call("task.steering", **target)
+            await self.call("task.steer", **target, expectedRevision=snapshot["revision"],
+                            operationId=new_id(), instruction="不要沿用")
+            await self.call("task.cancel", taskId=key)
+            with self.assertRaises(Failure):
+                await self.call("task.steering", **target)
+            another = await self.start(self.generate)
+            fresh = await self.call("task.steering", taskId=another, documentId=self.key)
+            self.assertEqual((fresh["active"], fresh["pending"]), ("只问 RDB", None))
