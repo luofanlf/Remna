@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from ai import TextDelta
 from ai.openai_compatible import OpenAICompatible
 from learning_agent import skills
 from backend.backup import capture
@@ -65,6 +66,33 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Failure):
                 await self.start(args)
         self.assertEqual(self.events, [])
+
+    async def test_preview_opt_in_cancellation_and_snapshot_isolation(self):
+        for request in (dict(self.generate, preview=True), dict(self.grade, preview=1)):
+            with self.assertRaises(Failure):
+                await self.start(request)
+        waiting = asyncio.Event()
+
+        async def grade(request):
+            request.on_delta(TextDelta('{"verdict":"correct","feedback":"预览'))
+            request.on_delta(TextDelta('等待'))
+            waiting.set()
+            await asyncio.Event().wait()
+
+        before = capture(self.db)
+        with patch.object(OpenAICompatible, "complete", side_effect=grade):
+            key = await self.start(dict(self.grade, preview=True))
+            await asyncio.wait_for(waiting.wait(), 2)
+            state = await self.call("task.status", taskId=key)
+            self.assertEqual(state["type"], "started")
+            self.assertNotIn("预览", str(state))
+            await self.call("task.cancel", taskId=key)
+            await asyncio.sleep(0.08)
+        self.assertEqual([x["type"] for x in self.events], ["started", "preview", "cancelled"])
+        self.assertEqual(self.events[1]["preview"], dict(feedback="预览", covered=[], missing=[], errors=[]))
+        self.assertNotIn("seq", self.events[1])
+        self.assertEqual(self.events[2]["seq"], 2)
+        self.assertEqual(capture(self.db), before)
 
     async def test_grade_and_stale_feedback(self):
         before = capture(self.db)

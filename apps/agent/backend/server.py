@@ -89,7 +89,7 @@ class Backend:
         self.methods.update(self.tasks.methods())
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,
-                "methods": sorted(self.methods)}
+                "methods": sorted(self.methods), "gradePreview": True}
 
     async def dispatch(self, method, params):
         if method == "initialize":

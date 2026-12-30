@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Optional
 from uuid import uuid4
 
-from ai import Complete, ModelError, ModelRequest, ModelResponse, TextMessage, ToolResult, Usage
+from ai import Complete, ModelError, ModelRequest, ModelResponse, TextDelta, TextMessage, ToolResult, Usage
 from .tools import allow, ensure, prepare, serialize
 
 
@@ -56,6 +56,7 @@ class Policy:
     before_tool_call: Callable = allow
     after_tool_call: Callable = serialize
     retry_without_tools: Optional[Callable] = None
+    on_text: Optional[Callable[[str], None]] = None
 
 
 def check_pairs(messages):
@@ -143,7 +144,16 @@ class Agent:
         messages = tuple(policy.convert_to_llm(selected))
         check_pairs(messages)
         definitions = tuple(deepcopy(b.definition) for b in bindings.values())
-        request = ModelRequest(messages, definitions, policy.max_message_units)
+
+        def update(delta):
+            self._check()
+            self._emit("message_update")
+            self._check()
+            if isinstance(delta, TextDelta) and policy.on_text:
+                policy.on_text(delta.text)
+
+        request = ModelRequest(messages, definitions, policy.max_message_units,
+                               max_tool_calls=policy.max_tools, on_delta=update)
         self._check()
         ensure(self.run.attempts < self.run.max_requests)
         self.run.attempts += 1

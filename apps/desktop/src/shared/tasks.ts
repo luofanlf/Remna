@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Feedback } from './ai'
+import type { Feedback, GradePreview } from './ai'
 import { reference } from './library'
 
 const envelope = { version: z.literal(1), taskId: z.uuid() }
@@ -18,6 +18,7 @@ export type Task = z.infer<typeof taskSchema>
 type Identity = Pick<Task, 'version' | 'taskId'>
 export type TaskUpdate = Identity & (
   | { type: 'started'; method: Task['method'] }
+  | { type: 'preview'; method: 'answer.grade'; preview: GradePreview }
   | { type: 'progress'; method: 'cards.generate'; completed: number; total: number }
 )
 export type TaskResult = Identity & (

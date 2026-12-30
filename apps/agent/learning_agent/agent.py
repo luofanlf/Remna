@@ -32,8 +32,18 @@ class LearningAgent:
         source, authorize = self.services.answer(options)
         agent = self._agent(AgentRun(run_id, 1, 1), authorize)
 
-        async def execute(progress):
-            result = await skills.grade(agent, source, self.services.validate_feedback)
+        async def execute(progress, preview=None):
+            def publish(value):
+                # A trailing update can run from a timer after a card edit. Drop it
+                # on revocation. The normal post-request guard still checks the result.
+                try:
+                    authorize()
+                except Exception:
+                    return
+                preview(value)
+
+            result = await skills.grade(agent, source, self.services.validate_feedback,
+                                        publish if preview else None)
             agent.run.check()
             authorize()
             return {"feedback": result}

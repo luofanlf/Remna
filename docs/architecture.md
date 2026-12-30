@@ -43,7 +43,7 @@ flowchart TB
 
 ## 2. 当前实现与目标分层
 
-### M8J.4 当前模块
+### M8J.5 当前模块
 
 | 代码入口 | Python 后端 | Electron 客户端 |
 | --- | --- | --- |
@@ -54,11 +54,11 @@ flowchart TB
 | [资料](../apps/agent/backend/documents.py)、[草稿](../apps/agent/backend/drafts.py) | 解析、分段、哈希、去重、引用、续跑、审核和接受事务 | 选文件、粘贴、预览、编辑勾选和确认 |
 | [备份](../apps/agent/backend/backup.py)、[文件对话框](../apps/desktop/src/main/sidecar/backup.ts) | 快照、格式校验、替换事务、恢复前副本 | 选择读写目标，展示覆盖范围，取得确认 |
 | [模型](../apps/agent/ai/openai_compatible.py)、[共享 HTTP](../apps/agent/ai/transport.py)、[转写](../apps/agent/backend/speech.py)、[凭据通道](../apps/desktop/src/main/sidecar/credentials.ts) | 校验配置与地址、探测、HTTP、超时与取消 | 系统安全存储、录音、编辑转写、显示状态 |
-| [任务](../apps/agent/backend/tasks.py)、[学习入口](../apps/agent/learning_agent/agent.py)、[学习技能](../apps/agent/learning_agent/skills.py)、[通用循环](../apps/agent/agent_core/agent.py) | 消息历史、工具、预算、授权、进度、取消和终态 | 发起与停止任务，展示已核实状态 |
+| [任务](../apps/agent/backend/tasks.py)、[学习入口](../apps/agent/learning_agent/agent.py)、[学习技能](../apps/agent/learning_agent/skills.py)、[通用循环](../apps/agent/agent_core/agent.py) | 消息历史、工具、预算、授权、进度、取消和终态 | 发起与停止任务，区分临时批改预览和已核实状态 |
 
 本机工具是受限的 Python 函数。未来如需接入外部工具，再单独评估 MCP 和授权边界。
 
-### M8J.4 三层架构 · 一个 Python 子进程，三个模块
+### M8J.5 三层架构 · 一个 Python 子进程，三个模块
 
 **按依赖分层。** `learning_agent` 知道怎样学习，`agent_core` 知道怎样运行 Agent，`ai` 知道怎样与模型通信。桌面进程、用户目录、SQLite 所有权、正式评级与备份格式沿用 M8J。下图表示模块依赖，箭头指向被使用的接口。
 
@@ -96,6 +96,8 @@ flowchart TB
 详细字段与失败语义见[运行契约](agent.md)，迁移顺序与样例见[开发版](learning-agent.md)。
 
 ## 3. 三条端到端路径
+
+**流式批改（M8J.5）**　`ai` 接收模型的 SSE 增量，`agent_core` 记录消息更新阶段，`learning_agent` 只将反馈文字和完整要点汇成临时预览。任务适配器仅向订阅本次任务的窗口送预览。工具参数、推理和原始 JSON 留在 Python。普通 JSON 和流式回复共用最终校验。任务快照、数据库和备份不含临时预览。
 
 **日常复习**　界面请求某分类的队列，后端返回正面摘要、计数与刷新时间。用户翻面时后端读取同一版本的背面并生成四个候选。用户选择后提交尝试 ID、评级与可选反馈，后端在同一事务写日志和状态，提交成功才返回下一张。用户点击批改只产生建议。无模型也能走完整条路径。
 

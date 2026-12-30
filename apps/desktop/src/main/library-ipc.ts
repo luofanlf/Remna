@@ -10,7 +10,7 @@ import { batch, conflict, document, documentId, documents, expired, libraryActio
 import type { Session } from './sidecar/session'
 
 const kind = z.enum(['text', 'speech'])
-const update = z.strictObject({ base: z.string().max(2048), model: z.string().max(150), key: z.string().max(4096).optional() })
+const update = z.strictObject({ stream: z.boolean().optional(), base: z.string().max(2048), model: z.string().max(150), key: z.string().max(4096).optional() })
 const format = z.enum(['txt', 'md', 'markdown', 'pdf'])
 const noText = '未提取到文字，请使用文本型 PDF 或粘贴内容'
 

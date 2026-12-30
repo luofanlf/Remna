@@ -90,7 +90,8 @@ class Settings:
         if not self.channel:
             raise Failure(UNAVAILABLE, "Credentials unavailable")
         record = await self.channel.request(kind, "read")
-        fields(record, "base model hasKey version")
+        fields(record, "base model hasKey version", "stream")
+        require("stream" not in record or (kind == "text" and type(record["stream"]) is bool))
         require(type(record["hasKey"]) is bool and isinstance(record["version"], str) and record["version"])
         require(isinstance(record["base"], str) and isinstance(record["model"], str))
         return record
@@ -101,7 +102,7 @@ class Settings:
 
     @staticmethod
     def public(record):
-        return {k: record[k] for k in ("base", "model", "hasKey")}
+        return {k: record[k] for k in ("base", "model", "hasKey", "stream") if k in record}
 
     @staticmethod
     def parameters(record, update, purpose):
@@ -116,19 +117,26 @@ class Settings:
         return params
 
     async def save(self, p):
-        fields(p, "kind base model", "keyRef")
+        fields(p, "kind base model", "keyRef stream")
         kind = p["kind"]
+        require("stream" not in p or (kind == "text" and type(p["stream"]) is bool))
         record = await self.stored(kind)
         params = self.parameters(record, p, "save")
+        if kind == "text" and not p.get("stream", True):
+            params["stream"] = False
         result = await self.channel.request(kind, "save", **params)
         return self.public(result)
 
     async def text_client(self, purpose, *, update=None, version=None, usage_log=None):
-        base, name, key = await self.resolve("text", purpose, update, version)
-        return OpenAICompatible(base, Model(name, supports_stream=purpose == "chat"), key, usage_log=usage_log)
+        record = await self.stored("text")
+        base, name, key = await self._resolve(record, "text", purpose, update, version)
+        stream = purpose == "chat" and record.get("stream", True)
+        return OpenAICompatible(base, Model(name, supports_stream=stream), key, usage_log=usage_log)
 
     async def resolve(self, kind, purpose, update=None, version=None):
-        record = await self.stored(kind)
+        return await self._resolve(await self.stored(kind), kind, purpose, update, version)
+
+    async def _resolve(self, record, kind, purpose, update, version):
         if version is not None:
             check(record["version"] == version)
         params = self.parameters(record, update if update is not None else record, purpose)

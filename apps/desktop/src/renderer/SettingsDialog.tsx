@@ -23,6 +23,7 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
     const update = {
       base: String(form.get('base')).trim(),
       model: String(form.get('model')).trim(),
+      ...(kind === 'text' && { stream: form.has('stream') }),
       key: form.has('clear') ? '' : key || undefined
     }
     const test = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'test'
@@ -59,6 +60,10 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
         <label>模型名称<input name="model" required defaultValue={config.model} /></label>
         <label>API Key<input name="key" type="password" autoComplete="off"
           placeholder={config.hasKey ? '已加密保存，留空沿用' : '本地服务可留空'} /></label>
+        {kind === 'text' && <label className="row justify-start">
+          <input type="checkbox" name="stream" defaultChecked={config.stream !== false} />
+          流式输出<small>服务不支持时可关闭</small>
+        </label>}
         {config.hasKey && <label className="row justify-start"><input className="size-4" type="checkbox" name="clear" />清除原密钥</label>}
         <small>{kind === 'text' ? '提交批改会发送卡片正反面和你的回答。测试连接只发送测试消息。' :
           '结束录音后，将音频发送至此地址转写。'}</small>

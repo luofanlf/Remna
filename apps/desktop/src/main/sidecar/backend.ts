@@ -10,9 +10,10 @@ import { type agentCommand, maxFrame, openRpcTransport } from './transport'
 
 const ready = z.strictObject({ instanceId: z.string().min(1), status: z.literal('ready') })
 const hello = ready.extend({
+  gradePreview: z.literal(true).optional(),
   version: z.literal(2), maxFrame: z.literal(maxFrame), methods: z.array(z.string().min(1))
 })
-const settings = z.strictObject({ base: z.string(), model: z.string(), hasKey: z.boolean() })
+const settings = z.strictObject({ stream: z.boolean().optional(), base: z.string(), model: z.string(), hasKey: z.boolean() })
 const chunkSize = 512 * 1024
 
 // Created by the backend while it owns the profile lock. Never follow a substituted directory link.
@@ -130,7 +131,7 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
         throw error
       }
     }
-    const tasks = backendTasks(instanceId, request)
+    const tasks = backendTasks(instanceId, request, result.data.gradePreview)
     rpc.observeTasks(tasks)
     return {
       instanceId, methods: Object.freeze(methods), request,

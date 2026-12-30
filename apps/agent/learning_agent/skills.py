@@ -6,6 +6,7 @@ from agent_core import Agent, Policy
 from ai import ModelError, TextMessage
 from ai.codec import decode, encode
 from . import prompts
+from .preview import GradePreview
 from .tools import Section, candidates
 
 
@@ -25,10 +26,16 @@ def convert(messages):
     return (TextMessage("system", prompt), TextMessage("user", encode(source)), *history)
 
 
-async def grade(agent: Agent, source, validate: Callable):
+async def grade(agent: Agent, source, validate: Callable, publish=None):
     skill = GRADE_ANSWER
-    reply = await agent.prompt((skill.prompt, source),
-                               Policy(skill.rounds, skill.seconds, convert_to_llm=convert))
+    preview = GradePreview(publish) if publish else None
+    policy = Policy(skill.rounds, skill.seconds, convert_to_llm=convert,
+                    on_text=preview.append if preview else None)
+    try:
+        reply = await agent.prompt((skill.prompt, source), policy)
+    finally:
+        if preview:
+            preview.close()
     feedback = validate(decode(reply.content))
     forced = {"uncertain": None, "incorrect": "again", "correct": "good"}
     feedback["suggestedRating"] = forced.get(feedback["verdict"], feedback["suggestedRating"])

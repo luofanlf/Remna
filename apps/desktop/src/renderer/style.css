@@ -203,6 +203,16 @@ input[type=checkbox] { width: 16px; height: 16px; }
   margin-bottom: 10px;
 }
 .answer-box textarea::placeholder { color: var(--muted); }
+.answer-box:has(.grade-preview) textarea { height: 48px; min-height: 0; color: var(--muted); }
+.grade-preview { border-top: 1px solid var(--line); padding-top: 7px; }
+.grade-preview [role=status] { display: flex; align-items: center; gap: 7px; color: var(--accent); font-size: 13px; }
+.preview-text { max-height: min(18vh, 150px); overflow: auto; padding: 2px 3px; }
+.preview-text p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; }
+.preview-text p + p { margin-top: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .grade-preview svg { animation: grading 1.3s ease-in-out infinite alternate; }
+}
+@keyframes grading { to { opacity: .4; } }
 .answer-box .quiet { color: var(--ink); }
 .answer-box .primary { padding: 9px 16px; }
 @media (max-height: 650px) {

@@ -27,11 +27,13 @@ test('真实后端批改、分段制卡、失败脱敏、取消和断线均经�
     decryptString: value => value.reverse().toString()
   })
   let toolReplies = 0
+  const modes: unknown[] = []
   const server = createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
-    const { messages, tools } = JSON.parse(Buffer.concat(chunks).toString())
+    const { messages, tools, stream } = JSON.parse(Buffer.concat(chunks).toString())
     const input = JSON.parse(messages[1].content)
+    if (input.response === '答案') modes.push(stream)
     if (input.response === 'wait') return
     if (input.response === 'fail') return res.writeHead(500).end('private provider body')
     let message
@@ -69,6 +71,13 @@ test('真实后端批改、分段制卡、失败脱敏、取消和断线均经�
       { ...id, type: 'progress', completed: 1, total: 2 }, { ...id, type: 'progress', completed: 2, total: 2 }])
     expect(toolReplies).toBe(2)
     expect(await backend.request('draft.list', { documentId: doc.id })).toMatchObject({ completed: 2, total: 2 })
+    const endpoint = { base: 'http://127.0.0.1:' + address.port, model: 'test' }
+    await backend.configure('text', { ...endpoint, stream: false })
+    expect(await backend.settings('text')).toEqual({ ...endpoint, hasKey: true, stream: false })
+    expect(await backend.runTask(grade('答案'))).toMatchObject({ type: 'completed', feedback })
+    await backend.configure('text', { ...endpoint, stream: true })
+    expect(await backend.runTask(grade('答案'))).toMatchObject({ type: 'completed', feedback })
+    expect(modes).toEqual([true, undefined, true])
     const failed = await backend.runTask(grade('fail'))
     expect(failed).toMatchObject({ type: 'failed', code: 'model' })
     expect(JSON.stringify(failed)).not.toContain('private provider body')
@@ -109,7 +118,7 @@ def expect(method, result):
     request = json.loads(input())
     assert request["method"] == method
     send(id=request["id"], result=result)
-expect("initialize", dict(instanceId="test", version=2, status="ready", maxFrame=4194304,
+expect("initialize", dict(instanceId="test", version=2, status="ready", maxFrame=4194304, gradePreview=True,
                           methods=["health","shutdown","task.start","task.status","task.cancel"]))
 start = json.loads(input())
 task = start["params"]
@@ -151,6 +160,7 @@ test('拒绝非白名单通知、携带内容的事件和错实例终态', async
     'event(seq=1, type="started", kind="answer.grade")',
     'event(seq=1, type="started", kind="unknown")',
     'event(seq=1, type="started", content="private")',
+    'event(type="preview", kind="answer.grade", revision=1, preview={"verdict":"correct"})',
     'event(seq=1, type="completed")\nexpect("task.status", dict(identity, seq=1, type="completed", instanceId="other"))'
   ]) {
     const backend = await startBackend(scripted(script + '\ninput()'), dataDir)
@@ -158,4 +168,28 @@ test('拒绝非白名单通知、携带内容的事件和错实例终态', async
       await expect(backend.runTask(generate('a'.repeat(64)))).rejects.toThrow(/中断|无效/)
     } finally { await backend.close() }
   }
+})
+
+test('批改预览只接受当前任务的新版本，不干扰正式序号或完成状态', async () => {
+  const backend = await startBackend(scripted(`
+assert task["preview"] is True
+event(seq=1, type="started")
+preview = dict(feedback="新", covered=["要点"], missing=[], errors=[])
+event(type="preview", revision=1, instanceId="old", preview=preview)
+event(type="preview", revision=3, preview=preview)
+event(type="preview", revision=3, preview=preview)
+event(type="preview", revision=2, preview=dict(preview, feedback="旧"))
+event(seq=2, type="completed")
+expect("task.status", dict(identity, seq=2, type="completed", feedback=dict(preview, feedback="正式",
+       verdict="correct", suggestedRating="good")))
+event(type="preview", revision=4, preview=preview)
+expect("shutdown", None)
+`), dataDir)
+  try {
+    const updates: TaskUpdate[] = []
+    const result = await backend.runTask({ version: 1, taskId: randomUUID(), method: 'answer.grade',
+      card: { id: randomUUID(), revision: 1 }, response: '答' }, update => updates.push(update))
+    expect(result).toMatchObject({ type: 'completed', feedback: { feedback: '正式' } })
+    expect(updates).toMatchObject([{ type: 'started' }, { type: 'preview', preview: { feedback: '新' } }])
+  } finally { await backend.close() }
 })

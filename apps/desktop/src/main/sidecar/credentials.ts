@@ -9,6 +9,7 @@ import { TaskError } from '../task-error'
 export type NativeStorage = Pick<Electron.SafeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>
 const frameLimit = 64 * 1024
 const stored = z.strictObject({
+  stream: z.boolean().optional(),
   base: z.string().max(2048), model: z.string().max(150), encrypted: z.string().min(1).optional()
 })
 const identity = {
@@ -19,6 +20,7 @@ const command = z.union([
   z.strictObject({
     ...identity, op: z.enum(['save', 'resolve']), version: z.string().min(1),
     base: z.string().max(2048), model: z.string().min(1).max(150),
+    stream: z.literal(false).optional(),
     purpose: z.enum(['save', 'probe', 'chat', 'transcribe']), keyRef: z.uuid().optional()
   })
 ])
@@ -64,7 +66,8 @@ function write(file: string, data: z.infer<typeof stored>) {
 
 function metadata(value: z.infer<typeof stored>) {
   const version = createHash('sha256').update(JSON.stringify(value)).digest('hex')
-  return { base: value.base, model: value.model, hasKey: Boolean(value.encrypted), version }
+  return { base: value.base, model: value.model, hasKey: Boolean(value.encrypted), version,
+    ...(value.stream === false && { stream: false }) }
 }
 
 export function attachCredentials(pipe: Duplex, dataDir: string, instanceId: string, storage: NativeStorage) {
@@ -88,6 +91,7 @@ export function attachCredentials(pipe: Duplex, dataDir: string, instanceId: str
     if (op === 'read') return info
     const { base, model, version, purpose, keyRef } = message
     if (version !== info.version || address(base) !== base) throw denied()
+    if ('stream' in message && (kind !== 'text' || op !== 'save')) throw denied()
     if ((op === 'save') !== (purpose === 'save')) throw denied()
     if (op === 'resolve' && (kind === 'speech') !== (purpose === 'transcribe')) throw denied()
     if (purpose === 'chat' || purpose === 'transcribe') {
@@ -113,7 +117,7 @@ export function attachCredentials(pipe: Duplex, dataDir: string, instanceId: str
       if (key && !storage.isEncryptionAvailable()) throw denied()
       encrypted = key ? storage.encryptString(key).toString('base64') : undefined
     }
-    const next = { base, model, encrypted }
+    const next = { base, model, encrypted, ...(message.stream === false && { stream: false }) }
     write(file, next)
     return metadata(next)
   }
@@ -149,12 +153,14 @@ export function attachCredentials(pipe: Duplex, dataDir: string, instanceId: str
       const key = update.key?.trim()
       if (!model || model.length > 150 || /[\r\n]/.test(model)) throw denied()
       if (key && (key.length > 4096 || /[^\x20-\x7e]/.test(key))) throw denied()
-      if (key === undefined) return { kind, base, model }
+      const params = { kind, base, model,
+        ...(purpose === 'save' && kind === 'text' && update.stream === false && { stream: false }) }
+      if (key === undefined) return { ...params, keyRef: undefined }
       const keyRef = randomUUID()
       const version = metadata(read(path(kind))).version
       const timer = setTimeout(() => revoke(keyRef), 15_000).unref()
       grants.set(keyRef, { kind, purpose, base, model, key, version, timer, expires: Date.now() + 15_000 })
-      return { kind, base, model, keyRef }
+      return { ...params, keyRef }
     } catch { throw denied() }
   }
   return { prepare, revoke }

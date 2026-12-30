@@ -23,6 +23,11 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
   let pendingReload = false
   let disconnected = false
   let firstSections = 0
+  let resumeGrade: (() => void) | undefined
+  let resumeCards: (() => void) | undefined
+  const event = (delta: object, finish_reason: string | null = null) =>
+    'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
+  const end = 'data: [DONE]\n\n'
   let secondSections = 0
   let releaseSection!: () => void
   const paused = new Promise<void>(resolve => { releaseSection = resolve })
@@ -68,22 +73,39 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
         category: 'Redis', front: second ? 'AOF 记录什么' : '快照类型',
         quote: second ? '写命令' : '快照', back: second ? '写命令' : '快照'
       }]
-      const message = second ? { content: JSON.stringify({ cards }) } : {
-        tool_calls: [{ id: '3', type: 'function', function: { name: 'save_drafts', arguments: JSON.stringify({ cards }) } }]
+      if (second) {
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ cards }) } }] }))
+        return
       }
-      res.end(JSON.stringify({ choices: [{ message }] }))
+      if (!payload.stream) return res.writeHead(400).end()
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const args = JSON.stringify({ cards })
+      res.write(event({ tool_calls: [{ index: 0, id: '3', type: 'function',
+        function: { name: 'save_drafts', arguments: args.slice(0, -1) } }] }))
+      await new Promise<void>(resolve => { resumeCards = resolve; res.once('close', resolve) })
+      res.end(event({ tool_calls: [{ index: 0, function: { arguments: '}' } }] }, 'tool_calls') + end)
       return
     }
     if (payload.messages[0].role === 'system') {
       const input = JSON.parse(payload.messages[1].content)
       requests.push(input)
-      if (input.response === '慢响应') await new Promise(resolve => setTimeout(resolve, 800))
+      if (['慢响应', '失败示例', '快照'].includes(input.response)) {
+        if (!payload.stream) return res.writeHead(400).end()
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+        res.write(event({ reasoning_content: '不可见的推理', content: '{"verdict":"correct","feedback":"含义' }))
+        await new Promise<void>(resolve => { resumeGrade = resolve; res.once('close', resolve) })
+        if (res.destroyed) return
+        res.write(event({ content: '一致","suggestedRating":"good","covered":["快照"],"missing":[' }))
+        await new Promise<void>(resolve => { resumeGrade = resolve; res.once('close', resolve) })
+        res.end(event({ content: input.response === '失败示例' ? '}' : '],"errors":[]}' }, 'stop') + end)
+        return
+      }
+      if (input.response === 'RDB 快照' && 'stream' in payload) return res.writeHead(400).end()
       const valid = JSON.stringify({
         verdict: 'correct', feedback: '含义一致', suggestedRating: 'good',
         covered: ['快照'], missing: [], errors: []
       })
-      const content = input.response === '失败示例' ? 'invalid' : valid
-      res.end(JSON.stringify({ choices: [{ message: { content } }] }))
+      res.end(JSON.stringify({ choices: [{ message: { content: valid } }] }))
       return
     }
     const message = payload.tools ? {
@@ -116,6 +138,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await button('配置文本模型').click()
           await page.getByLabel('API 地址').fill(base)
           await page.getByLabel('模型名称').fill('mock-model')
+          await expect(page.getByLabel(/流式输出/)).toBeChecked()
           await page.getByLabel('API Key').fill(key)
           await button('保存').click()
           await expect(button('生成卡片')).toBeEnabled()
@@ -201,9 +224,21 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await page.getByText('1 秒', { exact: true }).waitFor()
           await button('结束录音').click()
           await expect(input).toHaveValue('原有文字 转写示例')
+          const live = page.getByRole('region', { name: '批改预览' })
+          const waitForPreview = async () => {
+            await expect(live.getByText('含义', { exact: true })).toBeVisible()
+            await expect(live).not.toContainText(/correct|不可见的推理|suggestedRating/)
+            resumeGrade!()
+            await expect(live).toContainText('已答对　快照')
+            await expect(page.getByText(/AI 建议/)).toHaveCount(0)
+            await expect(page.locator('.ratings')).toHaveCount(0)
+            await expect(button('查看背面')).toBeDisabled()
+          }
           await input.fill('慢响应')
           await button('AI 批改').click()
+          await waitForPreview()
           await button('取消批改').click()
+          await expect(live).toHaveCount(0)
           await expect(input).toBeEnabled()
           await expect(input).toHaveValue('慢响应')
           await button('AI 批改').click()
@@ -212,10 +247,21 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await expect(input).toHaveValue('')
           await input.fill('失败示例')
           await button('AI 批改').click()
+          await waitForPreview()
+          resumeGrade!()
           await expect(page.getByRole('alert')).toContainText('格式异常')
+          await expect(live).toHaveCount(0)
           await expect(input).toHaveValue('失败示例')
           await input.fill('快照')
           await button('AI 批改').click()
+          await waitForPreview()
+          await page.screenshot({ path: test.info().outputPath('grade-preview.png') })
+          const pending = new DatabaseSync(join(folder, 'remna.sqlite'), { readOnly: true })
+          try {
+            expect(pending.prepare('SELECT count(*) AS n FROM review_logs').get()?.n).toBe(0)
+          } finally { pending.close() }
+          resumeGrade!()
+          await expect(live).toHaveCount(0)
           await expect(page.getByText('AI 建议 · 良好')).toBeVisible()
           if (binary && process.platform === 'darwin') {
             const child = spawnSync('/usr/bin/pgrep', ['-P', String(app.process().pid), '-x', 'remna-agent'],
@@ -242,6 +288,13 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await page.getByLabel('粘贴文本').fill(notes)
           await button('保存并预览').click()
           await button('生成卡片').click()
+          await expect.poll(() => !!resumeCards).toBe(true)
+          const beforeSave = await page.evaluate(async () => {
+            const doc = (await window.remna.documents()).find(item => item.title.startsWith('RDB'))!
+            return window.remna.batch(doc.id)
+          })
+          expect(beforeSave).toEqual({ completed: 0, cards: [] })
+          resumeCards!()
           await expect.poll(() => secondSections).toBe(1)
           await expect(page.getByText(/已完成 1 段/)).toBeVisible()
           const firstBack = page.getByRole('textbox', { name: '背面' }).first()
@@ -272,6 +325,12 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await page.locator('summary').click()
           await expect(page.locator('.flash details p')).toHaveText('快照')
           await button('返回列表').click()
+          await button('模型设置').click()
+          await page.getByLabel(/流式输出/).uncheck()
+          await button('保存').click()
+          await button('模型设置').click()
+          await expect(page.getByLabel(/流式输出/)).not.toBeChecked()
+          await button('取消').click()
           await button('今日复习 1').click()
           await button('语音输入').click()
           await page.getByText('1 秒', { exact: true }).waitFor()

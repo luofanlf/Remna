@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export type Kind = 'text' | 'speech'
 interface Endpoint {
+  stream?: boolean
   base: string
   model: string
 }
@@ -21,6 +22,10 @@ export const feedbackSchema = z.object({
   suggestedRating: z.enum(['again', 'good']).nullable()
 })
 export type Feedback = z.infer<typeof feedbackSchema>
+export const gradePreviewSchema = z.strictObject({
+  feedback: z.string().max(3000), covered: items, missing: items, errors: items
+})
+export type GradePreview = z.infer<typeof gradePreviewSchema>
 
 export interface Grading {
   response: string

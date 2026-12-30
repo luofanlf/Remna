@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { feedbackSchema } from '../../shared/ai'
+import { feedbackSchema, gradePreviewSchema } from '../../shared/ai'
 import { taskSchema, type Task, type TaskResult, type TaskUpdate } from '../../shared/tasks'
 import { TaskError } from '../task-error'
 
@@ -18,7 +18,11 @@ const failed = z.strictObject({
   httpStatus: z.int().min(100).max(599).optional()
 })
 const completed = z.strictObject({ ...identity, type: z.literal('completed') })
-const notification = z.union([started, progress, cancelled, failed, completed])
+const preview = z.strictObject({
+  ...ids, kind: z.literal('answer.grade'), type: z.literal('preview'),
+  revision: z.int().positive(), preview: gradePreviewSchema
+})
+const notification = z.union([started, progress, preview, cancelled, failed, completed])
 const status = z.union([started, progress, cancelled, failed,
   completed.extend({ kind: z.literal('cards.generate') }),
   completed.extend({ kind: z.literal('answer.grade'), feedback: feedbackSchema.strict() })
@@ -41,7 +45,7 @@ function failure(state: z.infer<typeof failed>) {
   return messages[state.code]
 }
 
-export function backendTasks(instanceId: string, request: Request) {
+export function backendTasks(instanceId: string, request: Request, gradePreview = false) {
   const active = new Map<string, { receive: (event: Event) => void; reject: (error: Error) => void }>()
 
   async function runTask(raw: Task, onUpdate?: (update: TaskUpdate) => void): Promise<TaskResult> {
@@ -53,6 +57,8 @@ export function backendTasks(instanceId: string, request: Request) {
     if (active.has(taskId)) throw new TaskError('任务编号已在使用', 'state')
     return new Promise<TaskResult>((resolve, reject) => {
       let seq = 0
+      let revision = 0
+      const previews = gradePreview && method === 'answer.grade' && !!onUpdate
       function finish(result: TaskResult) {
         active.delete(taskId)
         resolve(result)
@@ -64,18 +70,24 @@ export function backendTasks(instanceId: string, request: Request) {
       }
 
       // Even when ack and events share a single stdout chunk, validate the ack first.
-      let queue = request('task.start', { ...params, kind: method }).then(value => {
+      let queue = request('task.start', { ...params, kind: method, ...(previews && { preview: true }) }).then(value => {
         const ack = accepted.safeParse(value)
         if (!ack.success || ack.data.instanceId !== instanceId || ack.data.taskId !== taskId) throw invalid()
       }).catch(fail)
 
       async function advance(event: Event) {
-        if (active.get(taskId)?.receive !== receive || event.seq <= seq) return
+        if (active.get(taskId)?.receive !== receive) return
+        if (event.type === 'preview') {
+          if (!previews || seq !== 1 || event.revision <= revision) return
+          revision = event.revision
+          return onUpdate?.({ ...id, method: event.kind, type: 'preview', preview: event.preview })
+        }
+        if (event.seq <= seq) return
         let state
         if (event.seq === seq + 1 && (event.type === 'started' || event.type === 'progress')) {
           state = event
         } else {
-          // Notifications never carry answers. A gap or terminal event requires a fresh snapshot.
+          // Only a status snapshot can deliver final feedback or recover a sequence gap.
           const snapshot = status.safeParse(await request('task.status', { taskId }))
           if (active.get(taskId)?.receive !== receive) return
           if (!snapshot.success) throw invalid()

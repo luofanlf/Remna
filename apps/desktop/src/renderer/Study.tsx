@@ -1,7 +1,7 @@
 import type { Citation } from '../shared/document'
 import { PageTurn } from './PageTurn'
 import { VoiceInput } from './VoiceInput'
-import type { Grading, Kind } from '../shared/ai'
+import type { GradePreview, Grading, Kind } from '../shared/ai'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight, List, Mic, Pencil, Sparkles } from 'lucide-react'
 import { intervalLabel } from './time'
@@ -15,6 +15,15 @@ interface Props {
   cards: CardSummary[]
   selected: string
   edit: (data: EditCard) => void
+}
+
+function FeedbackText({ value }: { value: GradePreview }) {
+  return <>
+    {value.feedback && <p>{value.feedback}</p>}
+    {!!value.covered.length && <p>已答对　{value.covered.join('、')}</p>}
+    {!!value.missing.length && <p>遗漏　{value.missing.join('、')}</p>}
+    {!!value.errors.length && <p>需纠正　{value.errors.join('、')}</p>}
+  </>
 }
 
 export function Study({ cards, selected, edit }: Props) {
@@ -35,6 +44,7 @@ export function Study({ cards, selected, edit }: Props) {
   const [configured, setConfigured] = useState<boolean>()
   const [response, setResponse] = useState('')
   const [result, setResult] = useState<Grading>()
+  const [draft, setDraft] = useState<GradePreview>()
   const [grading, setGrading] = useState(false)
   const suggested = result?.feedback.suggestedRating
   const settingsOpen = useView(state => state.settingsOpen)
@@ -67,8 +77,12 @@ export function Study({ cards, selected, edit }: Props) {
   function cancelGrade() {
     if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
     active.current = null
+    setDraft(undefined)
     setGrading(false)
   }
+  useEffect(() => {
+    if (backend !== 'ready' && active.current) cancelGrade()
+  }, [backend])
   useEffect(() => () => {
     if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
     active.current = null
@@ -117,10 +131,15 @@ export function Study({ cards, selected, edit }: Props) {
       const result = await window.remna.runTask({
         version: 1, method: 'answer.grade', taskId,
         card: { id: card.id, revision: card.revision }, response
+      }, update => {
+        if (update.type === 'preview' && update.taskId === taskId && active.current === taskId) {
+          setDraft(update.preview)
+        }
       })
       if (active.current !== taskId || result.taskId !== taskId || result.type === 'cancelled') return
       if (result.type === 'failed') return setError(result.message)
       if (result.method !== 'answer.grade') throw new Error()
+      setDraft(undefined)
       setResult({ response, feedback: result.feedback })
       await open(false)
     } catch {
@@ -128,6 +147,7 @@ export function Study({ cards, selected, edit }: Props) {
     } finally {
       if (active.current === taskId) {
         active.current = null
+        setDraft(undefined)
         setGrading(false)
       }
     }
@@ -189,7 +209,7 @@ export function Study({ cards, selected, edit }: Props) {
       {practice ? <small>自由加练 · 保留原复习时间</small> :
         <div className="toolbar">
           <small>{today ? '今日复习' : '浏览卡片'}</small>
-          <button className="quiet" aria-label="编辑卡片" title="编辑卡片" disabled={turning || opening || unavailable}
+          <button className="quiet" aria-label="编辑卡片" title="编辑卡片" disabled={turning || locked || unavailable}
             onClick={() => open(true)}><Pencil /></button>
         </div>}
     </div>
@@ -209,10 +229,7 @@ export function Study({ cards, selected, edit }: Props) {
           <small>你的回答</small><p>{result?.response ?? response}</p>
         </div>}
         {result && <div className="feedback">
-          <small>AI 批改</small><p>{result.feedback.feedback}</p>
-          {!!result.feedback.covered.length && <p>已答对　{result.feedback.covered.join('、')}</p>}
-          {!!result.feedback.missing.length && <p>遗漏　{result.feedback.missing.join('、')}</p>}
-          {!!result.feedback.errors.length && <p>需纠正　{result.feedback.errors.join('、')}</p>}
+          <small>AI 批改</small><FeedbackText value={result.feedback} />
         </div>}
       </div>}
       {error && <p role="alert">{error}</p>}
@@ -222,14 +239,19 @@ export function Study({ cards, selected, edit }: Props) {
         <textarea aria-label="你的回答" value={response} maxLength={20000} disabled={locked}
           rows={3} placeholder="试着用自己的话回答…" onChange={event => setResponse(event.target.value)} />
         {response.length > 20000 && <p role="alert">请将回答缩短到 20000 字以内</p>}
-        <div className="row">
-          {speech && !settingsOpen ? <VoiceInput disabled={grading || opening || unavailable} setBusy={setRecording}
+        {grading ? <section className="grade-preview" aria-label="批改预览">
+          <div className="row">
+            <span role="status"><Sparkles size={15} />{draft ? '反馈预览 · 批改中' : 'AI 正在批改'}</span>
+            <button disabled={opening} onClick={cancelGrade}>取消批改</button>
+          </div>
+          {draft && <div className="preview-text"><FeedbackText value={draft} /></div>}
+        </section> : <div className="row">
+          {speech && !settingsOpen ? <VoiceInput disabled={opening || unavailable} setBusy={setRecording}
             append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
-            : <button disabled={!ready || grading || opening} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
-          {grading ? <button onClick={cancelGrade}>取消批改</button> :
-            <button className="primary" disabled={unavailable || !ready || opening || recording || (configured && (!response.trim() || response.length > 20000))}
-              onClick={() => configured ? void submit() : setSetup('text')}><Sparkles />AI 批改</button>}
-        </div>
+            : <button disabled={!ready || opening} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
+          <button className="primary" disabled={unavailable || !ready || opening || recording || (configured && (!response.trim() || response.length > 20000))}
+            onClick={() => configured ? void submit() : setSetup('text')}><Sparkles />AI 批改</button>
+        </div>}
       </div>
       {ready && (!configured || !speech) && <div className="model-hint">
         <small>{!configured && !speech ? '语音与批改尚未配置' : configured ? '语音输入尚未配置' : 'AI 批改尚未配置'}</small>

@@ -1,4 +1,4 @@
-"""Map v2 requests to cancellable jobs and publish only committed business progress."""
+"""Map v2 requests to jobs. Ephemeral previews never affect committed progress."""
 import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -24,6 +24,8 @@ class Task:
     job: Job
     seq: int = 0
     worker: object = None
+    previews: bool = False
+    revision: int = 0
 
 
 class Tasks:
@@ -95,9 +97,11 @@ class Tasks:
         require(isinstance(kind, str) and kind in self.learning.actions and "taskId" in p)
         key = task_id(p)
         check(key not in self.latest and len(self.workers) < 8)
-        options = {k: v for k, v in p.items() if k not in ("kind", "taskId")}
+        if "preview" in p:
+            require(kind == "answer.grade" and p["preview"] is True)
+        options = {k: v for k, v in p.items() if k not in ("kind", "taskId", "preview")}
         job = self.learning.prompt(key, kind, options)
-        task = Task(key, kind, job)
+        task = Task(key, kind, job, previews="preview" in p)
         if job.scope in self.active:
             self.revoke(self.active[job.scope])
         self.active[job.scope] = task
@@ -112,8 +116,17 @@ class Tasks:
             if self.active.get(task.job.scope) is task:
                 self.event(task, "progress", completed=completed, total=total)
 
+        def preview(value):
+            if self.active.get(task.job.scope) is task and not task.job.agent.run.cancelled:
+                task.revision += 1
+                self.notify(dict(instanceId=self.instance, taskId=task.key, kind=task.kind,
+                                 type="preview", revision=task.revision, preview=value))
+
         try:
-            result = await task.job.execute(progress)
+            if task.previews:
+                result = await task.job.execute(progress, preview)
+            else:
+                result = await task.job.execute(progress)
             self.finish(task, "completed", **result)
         except asyncio.CancelledError:
             self.finish(task, "cancelled")
