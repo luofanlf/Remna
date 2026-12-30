@@ -7,9 +7,16 @@ import { agentCommand } from './sidecar/transport'
 
 app.setName('Remna')
 
+// Independent QA suites may use their own Playwright config.
+const isolatedWorker = process.env.TEST_WORKER_INDEX !== undefined && app.commandLine.hasSwitch('user-data-dir')
+const background = process.env.REMNA_BACKGROUND === '1' ||
+  (isolatedWorker && process.env.REMNA_BACKGROUND !== '0')
+if (background && process.platform === 'darwin') app.setActivationPolicy('accessory')
+
 async function start() {
   if (!app.requestSingleInstanceLock()) return app.quit()
   await app.whenReady()
+  if (background && process.platform === 'darwin') app.dock?.hide()
   const dir = app.getPath('userData')
   const window = new BrowserWindow({
     title: 'Remna',
@@ -18,13 +25,15 @@ async function start() {
     minWidth: 640,
     minHeight: 510,
     show: false,
+    focusable: !background,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      backgroundThrottling: !background
     }
   })
   const contents = window.webContents
@@ -36,7 +45,7 @@ async function start() {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-navigate', event => event.preventDefault())
   app.on('second-instance', () => {
-    if (window.isDestroyed()) return
+    if (background || window.isDestroyed()) return
     if (window.isMinimized()) window.restore()
     window.focus()
   })
@@ -52,7 +61,7 @@ async function start() {
   const session = await backend
   if (window.isDestroyed()) return
   registerBackend(window, session, dir)
-  window.once('ready-to-show', () => window.show())
+  if (!background) window.once('ready-to-show', () => window.show())
   const devUrl = process.env.ELECTRON_RENDERER_URL
   if (!app.isPackaged && devUrl) await window.loadURL(devUrl)
   else await window.loadFile(join(__dirname, '../renderer/index.html'))
@@ -64,7 +73,8 @@ start().catch(error => {
   if (code === -32020) message = '磁盘空间不足，无法保留升级副本。请释放空间后重新启动。'
   if (code === -32021) message = '资料库正被占用。请退出其他版本的 Remna 后重新启动。'
   if (code === -32004) message = '资料库未通过校验。请保留原目录和备份，检查资料库是否缺失或版本不兼容。'
-  dialog.showErrorBox('Remna 启动已停止', message)
+  if (background) console.error('Remna 启动已停止', message)
+  else dialog.showErrorBox('Remna 启动已停止', message)
   app.quit()
 })
 

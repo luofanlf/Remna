@@ -2,6 +2,12 @@
 
 先读 [README](README.md) 和[开发计划](docs/plan.md)。产品行为以 [MVP 约定](docs/product.md) 为准，工程边界见[架构](docs/architecture.md)与 [Agent 协议](docs/agent.md)。用户的新要求优先，行为发生变化时同步修订关联文档。
 
+## 后台开发与 QA（Codex、DeepSeek Harness 及其他自动化）
+
+- 默认运行 `pnpm e2e`。通过 Playwright 直接操作隐藏的 Electron 窗口并截图，使用独立临时资料库、合成音轨及模拟的钥匙串和系统对话框。不得抢占前台、接管用户鼠标键盘、关闭用户实例或自动打开浏览器、报告和 Finder。
+- 独立 QA 配置、脚本和子进程显式传递 `REMNA_BACKGROUND=1`，启动前确认目标构建支持后台模式。旧检出或旧安装包不支持时，记录阻塞，继续不需要窗口的检查。不得静默切换到前台。
+- 仅在用户明确同意后运行 `pnpm e2e:visible`、打开开发窗口或进行真实焦点、麦克风授权、钥匙串和原生对话框等前台专项。分别报告后台回归与真机验收结果。
+
 ## 小步迭代与 Git checkpoint
 
 1. 开始前查看 git status -sb、当前分支、上游和近期提交。获取远端状态，识别用户已有修改。只提交本次任务的相关改动，保留他人工作。

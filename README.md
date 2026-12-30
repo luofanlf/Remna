@@ -45,7 +45,7 @@ pnpm build
 pnpm e2e
 ```
 
-`pnpm test:migration` 运行 Python 全部测试及客户端进程、协议和 preload 回归，使用[冻结的兼容样例](tests/fixtures/m7/remna-1.json)。`pnpm test` 覆盖桌面单测，`pnpm e2e` 包含构建和窗口回归。
+`pnpm test:migration` 运行 Python 全部测试及客户端进程、协议和 preload 回归，使用[冻结的兼容样例](tests/fixtures/m7/remna-1.json)。`pnpm test` 覆盖桌面单测。根目录的 `pnpm e2e` 会重新构建，和 `pnpm exec playwright test` 一样默认在隐藏的 Electron 窗口回归。需要观察窗口时可手动执行 `pnpm e2e:visible`。后台回归可验证交互与截图，真实激活、系统授权和原生弹窗需单独验收。自动化遵守[后台 QA 约定](AGENTS.md)。
 
 以下命令额外验证打包的 Python 子进程，可在 Apple Silicon Mac 上运行。
 
@@ -59,7 +59,7 @@ REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm --filter 
 
 在 Apple Silicon Mac 上执行 `pnpm dmg`。构建脚本使用 /opt/homebrew/bin/python3（实测 3.13.7），也可用 REMNA_BUILD_PYTHON 指定 arm64 Python 3.13 的绝对路径。首次构建会在 apps/agent/dist/venv 下安装[固定版本的打包工具](apps/agent/requirements-build.txt)，需要联网。安装副本已包含解释器。从 `apps/desktop/release/Remna-0.1.0-arm64.dmg` 中将 Remna 拖到「应用程序」。应用使用本机临时签名，未做 Developer ID 签名和 Apple 公证，仅用于自测。构建会覆盖相同版本的镜像。
 
-可指定从 DMG 复制出的应用来做回归，以下命令假设已拖入「应用程序」。测试使用临时资料库、模拟钥匙串、本机 HTTP 服务和合成音轨。
+可指定从 DMG 复制出的应用来做回归，以下命令假设已拖入「应用程序」。测试使用临时资料库、模拟钥匙串、本机 HTTP 服务和合成音轨。根目录的 Playwright 配置会在启动前检查安装包是否包含后台开关，缺少开关的旧包会被拒绝。
 
 ```sh
 REMNA_PACKAGED=/Applications/Remna.app/Contents/MacOS/Remna pnpm exec playwright test
