@@ -1,11 +1,16 @@
 import { useView } from './store'
 import { DraftList } from './DraftList'
 import { useEffect, useRef, useState } from 'react'
-import { FileText, Upload } from 'lucide-react'
+import { FileText, FolderOpen, Upload } from 'lucide-react'
+import type { WorkspaceSelection } from '../shared/library'
 import type { DocumentFormat, DocumentImport, Source } from '../shared/document'
 
 export function ImportDialog({ close }: { close: () => void }) {
   const settingsOpen = useView(state => state.settingsOpen)
+  const backend = useView(state => state.backend)
+  const [workspace, setWorkspace] = useState<WorkspaceSelection>()
+  const selection = useRef<WorkspaceSelection | undefined>(undefined)
+  const mounted = useRef(false)
   const [service, setService] = useState<string>()
   const dialog = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
@@ -17,9 +22,41 @@ export function ImportDialog({ close }: { close: () => void }) {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
+    mounted.current = true
     dialog.current?.showModal()
     void window.remna.documents().then(setExisting).catch(() => setMessage('无法读取本地资料'))
+    return () => {
+      mounted.current = false
+      if (selection.current) void window.remna.releaseWorkspace(selection.current.id).catch(() => {})
+    }
   }, [])
+
+  useEffect(() => {
+    if (backend !== 'ready') {
+      selection.current = undefined
+      setWorkspace(undefined)
+    }
+  }, [backend])
+
+  async function changeWorkspace() {
+    setBusy(true)
+    setMessage('')
+    try {
+      if (workspace) {
+        await window.remna.releaseWorkspace(workspace.id)
+        selection.current = undefined
+        setWorkspace(undefined)
+      } else {
+        const picked = await window.remna.selectWorkspace()
+        if (!picked) return
+        if (!mounted.current) return await window.remna.releaseWorkspace(picked.id)
+        selection.current = picked
+        setWorkspace(picked)
+      }
+    } catch {
+      setMessage('工作目录操作失败，请检查访问权限后重试')
+    } finally { setBusy(false) }
+  }
 
   useEffect(() => {
     if (settingsOpen) return
@@ -118,6 +155,15 @@ export function ImportDialog({ close }: { close: () => void }) {
         <label>粘贴文本<textarea rows={5} value={paste} onChange={event => setPaste(event.target.value)} /></label>
         <button className="primary" disabled={busy || !paste.trim()} onClick={() =>
           load(importPaste, '正在保存…')}>保存并预览</button>
+        <div className="grid gap-1 border-t border-neutral-500/20 pt-3">
+          <div className="row">
+            <span className="truncate text-sm">{workspace ? '只读目录 · ' + workspace.name : '项目工作目录'}</span>
+            <button className="outline-btn shrink-0" disabled={busy || backend !== 'ready'} onClick={changeWorkspace}>
+              <FolderOpen />{workspace ? '解除关联' : '选择文件夹'}
+            </button>
+          </div>
+          <small>仅本次窗口有效。资料制卡不会读取目录。使用项目工具时，读取的内容可能发给{service || '所选模型服务'}。</small>
+        </div>
         {!!existing.length && <div><small>本地资料</small>
           {existing.map(doc => <button key={doc.id} disabled={busy} className="w-full justify-start"
             onClick={() => load(() => window.remna.document(doc.id))}><FileText /><span className="truncate">{doc.title}</span></button>)}

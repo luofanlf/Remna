@@ -10,6 +10,7 @@ import sys
 import uuid
 
 from learning_agent.agent import LearningAgent
+from learning_agent.workspace import Workspace
 
 from .credentials import NativeChannel, Settings
 from .operations import Operations
@@ -20,6 +21,7 @@ from .drafts import Drafts
 from .library import Library
 from .reviews import Reviews
 from .learning import LearningServices
+from .inputs import fields
 from .tasks import Tasks
 from .errors import Failure, check, require
 
@@ -44,6 +46,7 @@ class Backend:
         self.notify = notify or (lambda event: None)
         self.tasks = None
         self.root = root
+        self.workspace = None
         self.instance = str(uuid.uuid4())
         self.channel = NativeChannel(credentials_fd, self.instance) if credentials_fd is not None else None
         self.operations = Operations(Settings(self.channel))
@@ -51,6 +54,29 @@ class Backend:
         self.store = None
         self.stopping = False
         self.methods = {"health": self.health, "shutdown": self.shutdown}
+
+    def select_workspace(self, params):
+        fields(params, "directory")
+        directory = params["directory"]
+        require(isinstance(directory, str) and 0 < len(directory) <= 4096 and "\x00" not in directory)
+        try:
+            selected = Workspace(Path(directory), self.root)
+        except (ValueError, OSError, RuntimeError):
+            raise Failure(-32004, "Directory unavailable") from None
+        self.clear_workspace()
+        self.workspace = selected
+        return {"id": selected.id, "name": selected.cwd.name or "/"}
+
+    def release_workspace(self, params):
+        fields(params, "id")
+        require(isinstance(params["id"], str))
+        if self.workspace and self.workspace.id == params["id"]:
+            self.clear_workspace()
+
+    def clear_workspace(self):
+        if self.workspace:
+            self.workspace.revoke()
+            self.workspace = None
 
     def health(self, params):
         require(not params)
@@ -87,6 +113,7 @@ class Backend:
         learning = LearningAgent(LearningServices(self.store.db, drafts, self.operations.settings))
         self.tasks = Tasks(learning, self.instance, self.notify)
         self.methods.update(self.tasks.methods())
+        self.methods.update({"workspace.select": self.select_workspace, "workspace.release": self.release_workspace})
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,
                 "methods": sorted(self.methods), "gradePreview": True}
@@ -106,6 +133,7 @@ class Backend:
         if asyncio.iscoroutine(result):
             result = await result
         if method == "backup.restore":
+            self.clear_workspace()
             self.tasks.reset()
             self.operations.reset()
             self.reviews.pending.clear()
@@ -178,6 +206,7 @@ async def serve(workspace, credentials_fd):
             await asyncio.sleep(0)
     finally:
         app.stopping = True
+        app.clear_workspace()
         app.operations.reset()
         if app.tasks:
             await app.tasks.close()

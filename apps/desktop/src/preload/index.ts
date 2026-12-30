@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('remna', {
   practiceQueue: deckId => ipcRenderer.invoke('practiceQueue', deckId),
   importDocument: (title, bytes, format, expectedId) =>
     ipcRenderer.invoke('importDocument', title, bytes, format, expectedId),
+  selectWorkspace: () => ipcRenderer.invoke('workspace:select'),
+  releaseWorkspace: id => ipcRenderer.invoke('workspace:release', id),
   backup: restore => ipcRenderer.invoke('backup', restore),
   batch: id => ipcRenderer.invoke('batch', id),
   async runTask(task, onUpdate) {

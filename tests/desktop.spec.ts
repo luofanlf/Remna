@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { test, expect, _electron as electron } from '@playwright/test'
 import { makeDue } from './profile'
-import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 
@@ -72,6 +72,29 @@ test('窗口隔离、分类管理、卡片编辑、重启和跨分类迁移', as
           await expect(button('今日复习 1')).toHaveAttribute('aria-pressed', 'true')
           await button('开始复习').click()
           await button('AI 制卡').click()
+          const workspace = await mkdtemp(join(tmpdir(), 'remna-project-'))
+          try {
+            const project = join(workspace, '示例项目')
+            await mkdir(project)
+            await app.evaluate(({ dialog }, path) => {
+              dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
+            }, project)
+            await button('选择文件夹').click()
+            await expect(page.getByText('只读目录 · 示例项目')).toBeVisible()
+            await expect(page.getByText(workspace, { exact: false })).toHaveCount(0)
+            await button('解除关联').click()
+            await expect(button('选择文件夹')).toBeEnabled()
+            await button('选择文件夹').click()
+            await expect(button('解除关联')).toBeEnabled()
+            await button('关闭').click()
+            await button('AI 制卡').click()
+            await expect(button('选择文件夹')).toBeEnabled()
+            await app.evaluate(({ dialog }) => {
+              dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
+            })
+            await button('选择文件夹').click()
+            await expect(button('选择文件夹')).toBeEnabled()
+          } finally { await rm(workspace, { recursive: true, force: true }) }
           await button('配置文本模型').click()
           await expect(button('文本')).toHaveAttribute('aria-pressed', 'true')
           await button('取消').click()

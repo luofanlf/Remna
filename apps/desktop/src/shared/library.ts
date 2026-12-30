@@ -60,6 +60,8 @@ export interface Preview {
   choices: { grade: number; dueAt: number }[]
 }
 
+export interface WorkspaceSelection { id: string; name: string }
+
 export type BackendState = 'restarting' | 'ready' | 'offline'
 
 declare global {
@@ -68,6 +70,8 @@ declare global {
       onBackendState: (listener: (state: BackendState) => void) => () => void
       practiceQueue: (deckId: string | null) => Promise<string[]>
       importDocument: (title: string, data: Uint8Array, format: DocumentFormat, expectedId?: string) => Promise<DocumentImport>
+      selectWorkspace: () => Promise<WorkspaceSelection | null>
+      releaseWorkspace: (id: string) => Promise<void>
       backup: (restore: boolean) => Promise<string>
       batch: (documentId: string) => Promise<Batch>
       runTask: (task: Task, onUpdate?: (update: TaskUpdate) => void) => Promise<TaskResult>

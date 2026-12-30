@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { ipcMain, type BrowserWindow } from 'electron'
+import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
 import { reference } from '../shared/library'
 import { steeringCommand, steeringState, steeringTarget, taskSchema } from '../shared/tasks'
@@ -38,6 +38,8 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   const operations = new Map<string, Backend>()
   let busy = false
   let generation = 0
+  let selecting = false
+  let workspace: { client: Backend; id: string } | undefined
   type Handler = (client: Backend, ...params: unknown[]) => Promise<unknown>
   function handle(channel: string, handler: Handler) {
     channels.push(channel)
@@ -68,8 +70,33 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
       documentId.optional().parse(expectedId))
   })
 
+  handle('workspace:select', async (client, ...args) => {
+    if (args.length || selecting || busy) throw new TaskError('暂时无法选择目录')
+    const source = generation
+    selecting = true
+    try {
+      const result = await dialog.showOpenDialog(window, {
+        title: '选择只读工作目录', properties: ['openDirectory', 'noResolveAliases']
+      })
+      if (result.canceled || result.filePaths.length !== 1 || generation !== source || client.stopped) return null
+      const selected = z.strictObject({ id: z.uuid(), name: z.string().min(1) }).parse(
+        await client.request('workspace.select', { directory: result.filePaths[0] }))
+      if (generation !== source || client.stopped) {
+        await client.request('workspace.release', { id: selected.id })
+        return null
+      }
+      workspace = { client, id: selected.id }
+      return selected
+    } finally { selecting = false }
+  })
+  handle('workspace:release', async (client, raw) => {
+    const id = z.uuid().parse(raw)
+    if (workspace?.client !== client || workspace.id !== id) return
+    await client.request('workspace.release', { id })
+    if (workspace?.id === id) workspace = undefined
+  })
   handle('backup', async (client, restore) => {
-    if (busy || tasks.size) throw new TaskError('请先结束当前任务', 'state')
+    if (busy || selecting || tasks.size) throw new TaskError('请先结束当前任务', 'state')
     busy = true
     const source = generation
     try {
@@ -121,6 +148,10 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
 
   function revoke() {
     generation++
+    if (workspace) {
+      void workspace.client.request('workspace.release', { id: workspace.id }).catch(() => {})
+      workspace = undefined
+    }
     for (const [id, client] of tasks) void client.cancelTask(id).catch(() => {})
     for (const [id, client] of operations) void client.cancel(id).catch(() => {})
     tasks.clear()
