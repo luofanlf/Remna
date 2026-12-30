@@ -23,9 +23,13 @@
 
 `task.start` 受理 `answer.grade` 或 `cards.generate`，同类替换、异类并行。`task.event` 的 `seq` 从 1 开始。桌面忽略重复通知，发现跳号或收到终态时查询 `task.status`。批改反馈仅随完成状态回传。保留当前实例最近 64 个终态，重启即清空。`task.cancel` 撤销提交资格后中断执行。恢复备份会清掉旧反馈，保留本次取消的回执。
 
-## M8J.1–M8J.4 内核重构计划
+## M8J.1–M8J.4 三层重构与协议兼容
 
 保持 v2 方法、字段、握手及终态语义。当前桌面 [Task 类型](../apps/desktop/src/shared/tasks.ts) 中的 `version: 1` 是界面消息版本。[任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 校验它，将 `method` 映射为 `kind`，再发 `task.start`。Python 根据已登记的业务意图构造 `LearningAgent.prompt` 的输入。禁止公开通用 Prompt、任意工具调用、原始历史或系统提示词入口。
+
+`backend/server.py` 在启动时装配服务。`backend/tasks.py` 只对接学习层的业务意图、句柄与公开事件。`learning_agent` 选择技能和权限，`agent_core` 管理执行，`ai` 通过受信适配器请求指定服务。三层之间使用进程内调用。普通学习、备份与转写沿用独立命令。
+
+Electron 继续管理系统凭据和原生文件授权。Python 凭据服务沿用 fd 3，按用途及配置版本解析授权。`ai` 只在实际 HTTP 发送期间通过注入的适配器使用所需凭据。禁止向 AgentState、模型消息或工具返回密钥。
 
 | 外部语义 | Python 内部映射 | 客户端可见结果 |
 | --- | --- | --- |
@@ -33,5 +37,7 @@
 | `task.event` | 只投递核验后的公开事件。模型轮次、读取工具和暂存候选均不推进进度 | `seq` 单调递增。仅事务提交后报告 `progress` 中的 `completed` 和 `total`，终态为 `completed`、`failed` 或 `cancelled` |
 | `task.status` | 读取当前实例的最近状态。批改成功后才附反馈。资料进度的持久依据是已完成段和草稿 | 跳号、终态对账。重启后重读资料，旧运行 ID 不会恢复调用 |
 | `task.cancel` | 定向调用 `abort`。先撤销资格，再中断工作。重复取消无新增终态 | 保留已提交段，不发布迟到结果 |
+
+**内部事件不会逐条转发。** 一个资料任务可结束多个模型循环，只有学习层确认覆盖范围并完成事务才发布成功。内部 `agent_end`、工具钩子、Token 用量及模型增量均不占用 `task.event` 的 `seq`。11B 即使启用流式接收，也只在出题结果完整并核验后展示题目。若后续需要公开细分进度或用量，先定义脱敏字段与能力协商。
 
 `save_drafts` 是计划中的模型工具，只返回待核验的提交意图。它不新增 RPC，`draft.accept`、`review.confirm` 始终由用户操作触发。M8K 才增加资料引导的白名单操作，11F 扩展到面试，13D 按需开放查重预约。新增能力须通过握手声明并同步校验客户端契约。具体时机见[开发版第 3 节](learning-agent.md)。

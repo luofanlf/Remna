@@ -4,16 +4,16 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 
 **M8J 已切换到 Python 本地后端。** Electron 启动一个随应用退出的 Python 子进程，通过私有标准流 JSON-RPC 调用它。卡库、FSRS、资料、备份、模型和 Agent 都在 Python 内运行。桌面负责界面、录音、原生文件交接、系统凭据和进程管理。验证范围见[交付记录](docs/delivery.md)。
 
-**下一步计划**　M8J.1–M8J.4 先重构 Learning Agent 内核，复用同一个执行循环，分别约束批改、资料制卡和后续项目面试。验收通过后再接 M8K 的中途引导。以下使用说明对应已交付的 M8J。
+**下一步计划**　M8J.1–M8J.4 在同一个 Python 子进程内依次提取模型适配层 `ai`、通用执行层 `agent_core` 和学习应用层 `learning_agent`，再验证三层能否独立替换。M8K 在此基础上加入中途引导。以下使用说明对应已交付的 M8J。
 
 ## 开发文档
 
 - [产品范围、界面与验收场景](docs/product.md)
-- [方案 B 架构、数据交接与故障恢复](docs/architecture.md)
+- [系统架构、Agent 三层依赖与数据恢复](docs/architecture.md)
 - [Learning Agent 运行与工具契约](docs/agent.md)
 - [Python 本地后端、桌面协议 v2](docs/python-sidecar.md)
 - [产品版 · AI 可以自己做什么，哪些步骤由你决定](docs/learning-agent-product.md)
-- [开发版 · Learning Agent 内核、场景与逐步验收](docs/learning-agent.md)
+- [开发版 · 三层架构、重构顺序与验收](docs/learning-agent.md)
 - [开发顺序、检查点与验收清单](docs/plan.md)
 - [仓库协作与 Git 同步约定](AGENTS.md)
 
