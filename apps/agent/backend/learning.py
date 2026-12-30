@@ -16,8 +16,7 @@ class LearningServices:
         self.settings = settings
         self.db.create_function("remna_lower", 1, str.lower)
 
-    def model(self, run, authorize):
-        version = None
+    def model(self, run, authorize, *, version=None):
 
         async def complete(request):
             nonlocal version

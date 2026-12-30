@@ -11,7 +11,9 @@
 
 ## 数据与任务
 
-`storage.snapshot` 创建并检查独立的 SQLite 副本。`backup.export` 与 `backup.restore` 仅通过用户目录下的 `.remna-transfer/library.remna` 交接。原生对话框选择目标，恢复要求 `confirm=true`，提交前写入唯一的 `before-restore-<UUID>.remna`。超帧的草稿选择使用与资料相同的一次性文件。
+`storage.snapshot` 创建并检查独立的 SQLite 副本，包含本机学习会话。日常导出的 Remna/1 和恢复前的自动备份仅含原八张表，确认恢复会清除本机会话。`backup.export` 与 `backup.restore` 仅通过用户目录下的 `.remna-transfer/library.remna` 交接。原生对话框选择目标，恢复要求 `confirm=true`，提交前写入唯一的 `before-restore-<UUID>.remna`。超帧的草稿选择使用与资料相同的一次性文件。
+
+M10 的会话创建、按序分页、提交与重新授权仅供 Python 学习层调用。重启不发送历史或恢复工具权限。`task.start` 不接受自定义会话、角色、消息列表或工具结果。面试入口留给 M11。
 
 已开放 `library.list`、`deck.create/rename/delete`、`card.create/edit/delete/answer`、`review.queue`、`practice.queue`。非空分类通过 `deck.delete` 的 `moveTo` 事务迁移，编辑与读取背面须带 `id` 和 `revision`。列表及正式队列支持分类筛选和 `offset/limit`，返回后端时间、计数及下一到期时间。
 

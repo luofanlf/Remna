@@ -1,5 +1,6 @@
 """A revocable directory for one session. Never change the process cwd."""
 from contextlib import contextmanager
+from hashlib import sha256
 import os
 from pathlib import Path
 from threading import Event
@@ -21,6 +22,13 @@ class Workspace:
         self._revoked = Event()
         with self._open() as fd:
             self._identity = os.fstat(fd)
+
+    def fingerprint(self):
+        # Bind consent to this actual directory, never just its display name.
+        with self.open_root():
+            stat = self._identity
+            identity = (str(self.cwd), stat.st_dev, stat.st_ino, getattr(stat, "st_birthtime", None))
+            return sha256(repr(identity).encode()).hexdigest()
 
     def tools(self):
         self.check()

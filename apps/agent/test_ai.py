@@ -33,7 +33,8 @@ class Loopback(unittest.IsolatedAsyncioTestCase):
                 await self.release.wait()
             status, body = self.replies.pop(0) if self.replies else (self.status, self.body)
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
-            writer.write((f"HTTP/1.1 {status} status\r\nLocation: /other\r\n"
+            mime = "text/event-stream" if data.startswith(b"data: ") else "application/json"
+            writer.write((f"HTTP/1.1 {status} status\r\nLocation: /other\r\nContent-Type: {mime}\r\n"
                           f"Content-Length: {len(data)}\r\n\r\n").encode() + data)
             await writer.drain()
         except OSError:

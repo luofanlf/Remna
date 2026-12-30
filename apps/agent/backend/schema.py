@@ -1,4 +1,4 @@
-"""Frozen M7 migrations, indexed by the prior SQLite user_version."""
+"""Append-only migrations, indexed by the prior SQLite user_version."""
 
 MIGRATIONS = (
     """CREATE TABLE decks (
@@ -41,5 +41,23 @@ MIGRATIONS = (
     section INTEGER NOT NULL, front TEXT NOT NULL, back TEXT NOT NULL,
     category TEXT NOT NULL, quote TEXT NOT NULL, accepted_id TEXT UNIQUE,
     UNIQUE(document_id, front)
+  );""",
+    """CREATE TABLE learning_sessions (
+    id TEXT PRIMARY KEY NOT NULL, purpose TEXT NOT NULL, service TEXT NOT NULL,
+    workspace TEXT, revision INTEGER NOT NULL CHECK(revision >= 0),
+    status TEXT NOT NULL CHECK(status IN ('active','paused','ended'))
+  );
+  CREATE TABLE session_messages (
+    session_id TEXT NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL CHECK(seq > 0), id TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL, run_id TEXT NOT NULL, call_id TEXT NOT NULL,
+    format INTEGER NOT NULL, role TEXT NOT NULL CHECK(role IN ('user','assistant','tool')),
+    payload TEXT NOT NULL, PRIMARY KEY (session_id,seq)
+  );
+  CREATE TABLE session_receipts (
+    session_id TEXT NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
+    id TEXT NOT NULL, signature TEXT NOT NULL, revision INTEGER NOT NULL,
+    result_seq INTEGER, PRIMARY KEY (session_id,id),
+    FOREIGN KEY (session_id,result_seq) REFERENCES session_messages(session_id,seq)
   );""",
 )
