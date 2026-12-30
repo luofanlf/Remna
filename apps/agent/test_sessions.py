@@ -137,14 +137,31 @@ class SessionTest(unittest.IsolatedAsyncioTestCase):
         execute.assert_called_once()
 
     async def test_removed_capability_and_explicit_model_window(self):
-        self.complete.side_effect = [request(LOOKUP), ModelResponse("secret response"), ANSWER]
-        await self.job("first", replace(SKILL, tools=(dictionary(lambda args: "secret"),))).execute()
+        self.complete.side_effect = [request(LOOKUP), ModelResponse("secret response"),
+                                     ModelResponse("dependent secret"), ANSWER]
+        active = replace(SKILL, tools=(dictionary(lambda args: "secret"),))
+        await self.job("first", active).execute()
+        await self.job("dependent", active).execute()
         await self.job("no permission").execute()
         self.assertNotIn("secret", str(self.sent()))
         self.assertTrue(self.session.truncated)
         with self.assertRaises(ModelError):
             await self.job("short", replace(SKILL, context_window=2048)).execute()
-        self.assertEqual(self.complete.await_count, 3)
+        self.assertEqual(self.complete.await_count, 4)
+
+    async def test_terminal_receipt_only_after_successful_tool(self):
+        execute = Mock(return_value={"received": True})
+        validate = Mock()
+        terminal = replace(dictionary(execute), terminal=True)
+        skill = replace(SKILL, tools=(terminal,), validate=validate)
+        self.complete.return_value = request(LOOKUP)
+        op = Operation("terminal", 0)
+        for _ in range(2):
+            self.assertEqual(await self.job("done", skill, operation=op).execute(), request(LOOKUP))
+        self.assertEqual(self.session.receipt(op.id).result_seq, 2)
+        self.assertEqual(self.session.page()[-1].message, ToolResult("a", '{"received":true}'))
+        validate.assert_called_once()
+        execute.assert_called_once()
 
     async def test_duplicate_idempotency_and_stale_revision(self):
         op = Operation("submit", 0)

@@ -13,7 +13,8 @@ from .schema import MIGRATIONS
 
 TABLES = ("decks", "cards", "memory_states", "review_logs", "practice_logs",
           "documents", "completed_sections", "drafts")
-TABLE_COUNTS = (0, 2, 4, 5, 5, 6, 8)
+LOCAL_TABLES = ("learning_sessions", "session_messages", "session_receipts")
+TABLE_COUNTS = (0, 2, 4, 5, 5, 6, 8, 11)
 
 
 @contextmanager
@@ -70,8 +71,8 @@ def verify(db, version):
 
 def compare(db, copy, version):
     counts = {}
-    for table in TABLES[:TABLE_COUNTS[version]]:
-        order = "1,2" if table == "completed_sections" else "1"
+    for table in (TABLES + LOCAL_TABLES)[:TABLE_COUNTS[version]]:
+        order = "1,2" if table in ("completed_sections", "session_messages", "session_receipts") else "1"
         sql = f"SELECT * FROM {table} ORDER BY {order}"
         rows = copy.execute(sql)
         counts[table] = 0
@@ -163,8 +164,16 @@ class Store:
                 with closing(connect(Path(temp.name), "rw")) as db, transaction(db):
                     migrate(db, 0)
                     verify(db, len(MIGRATIONS))
-        elif not ready:
-            handoff(path)
+        else:
+            # backend-v2.ready identifies the runtime, not the current SQLite schema.
+            upgrade = not ready
+            if ready:
+                with closing(connect(path, "rw")) as current:
+                    version = current.execute("PRAGMA user_version").fetchone()[0]
+                    check(6 <= version <= len(MIGRATIONS))
+                    upgrade = version < len(MIGRATIONS)
+            if upgrade:
+                handoff(path)
         self.db = db = connect(path, "rw")
         try:
             verify(db, len(MIGRATIONS))

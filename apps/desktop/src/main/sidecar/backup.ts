@@ -70,7 +70,7 @@ export async function backup(window: BrowserWindow, client: Backend, dataDir: st
   const { path, transfer } = await selected(files.filePaths[0])
   const confirm = await dialog.showMessageBox(window, {
     type: 'warning', title: '恢复备份', message: '替换当前资料、卡片和学习记录？',
-    detail: '恢复前会自动保存本地副本。模型配置和密钥继续沿用本机设置。',
+    detail: '恢复会清除本机学习会话及工具记录。恢复前自动保存的副本也不包含这些记录。模型配置和密钥保留。',
     buttons: ['取消', '确认恢复'], defaultId: 0, cancelId: 0
   })
   if (confirm.response !== 1 || !authorized()) return ''

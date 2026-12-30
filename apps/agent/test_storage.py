@@ -12,6 +12,7 @@ from unittest.mock import patch
 from backend import backup
 from backend.errors import Failure
 from backend.store import Store, migrate
+from backend.schema import MIGRATIONS
 
 FIXTURES = Path(__file__).resolve().parents[2] / "tests/fixtures/m7"
 
@@ -23,7 +24,7 @@ class StorageTest(unittest.TestCase):
         self.root = Path(folder.name)
 
     def test_every_version_and_second_open(self):
-        for version in range(7):
+        for version in range(len(MIGRATIONS) + 1):
             with self.subTest(version=version):
                 root = self.root / str(version)
                 root.mkdir()
@@ -37,7 +38,7 @@ class StorageTest(unittest.TestCase):
                         db.commit()
                 for _ in range(2):
                     with closing(Store(root).db) as db:
-                        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 6)
+                        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], len(MIGRATIONS))
                         if version:
                             self.assertEqual(db.execute("SELECT name FROM decks").fetchone()[0], "旧分类")
                         if version == 3:
@@ -47,6 +48,34 @@ class StorageTest(unittest.TestCase):
                     self.assertEqual(len(list(root.glob("before-*.sqlite"))), 1)
                     with closing(sqlite3.connect(root / f"before-v{version}.sqlite")) as old:
                         self.assertEqual(old.execute("PRAGMA user_version").fetchone()[0], version)
+
+    def test_ready_v6_upgrades_once_with_recovery_and_rollback(self):
+        path = self.root / "remna.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            migrate(db, 0, 6)
+            db.execute("INSERT INTO decks VALUES ('d','保留',1)")
+            db.commit()
+        (self.root / "backend-v2.ready").write_bytes(b"2\n")
+        from backend.store import compare
+
+        def fail_final(db, copy, version):
+            if version == 7:
+                raise Failure(-32004, "State conflict")
+            return compare(db, copy, version)
+
+        with patch("backend.store.compare", side_effect=fail_final), self.assertRaises(Failure):
+            Store(self.root)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 6)
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='learning_sessions'").fetchone())
+        with closing(sqlite3.connect(self.root / "before-v6.sqlite")) as copy:
+            self.assertEqual(copy.execute("SELECT name FROM decks").fetchone()[0], "保留")
+        for _ in range(2):
+            with closing(Store(self.root).db) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+                self.assertEqual(db.execute("SELECT name FROM decks").fetchone()[0], "保留")
+                self.assertEqual(db.execute("SELECT count(*) FROM learning_sessions").fetchone()[0], 0)
+        self.assertEqual(len(list(self.root.glob("before-v6*.sqlite"))), 2)
 
     def test_handoff_all_tables_and_lost_database(self):
         path = self.root / "remna.sqlite"
@@ -101,7 +130,7 @@ os._exit(0)
         self.assertFalse(list(self.root.glob("before-*.sqlite")))
         from backend.store import compare
         def fail_final_check(db, copy, version):
-            if version == 6:
+            if version == len(MIGRATIONS):
                 raise Failure(-32004, "State conflict")
             return compare(db, copy, version)
         with patch("backend.store.compare", side_effect=fail_final_check), self.assertRaises(Failure):
@@ -125,7 +154,7 @@ os._exit(0)
 
     def test_refuse_future_or_missing_schema_and_symlinks(self):
         path = self.root / "remna.sqlite"
-        for version in (7, 6):
+        for version in (len(MIGRATIONS) + 1, len(MIGRATIONS), 6):
             with closing(sqlite3.connect(path)) as db:
                 db.execute(f"PRAGMA user_version={version}")
             with self.assertRaises(Failure):

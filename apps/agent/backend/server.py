@@ -16,6 +16,7 @@ from .credentials import NativeChannel, Settings
 from .operations import Operations
 from .backup import Backup, unique_object
 from .store import Store
+from .sessions import SessionHistory
 from .documents import Documents, consume
 from .drafts import Drafts
 from .library import Library
@@ -105,7 +106,8 @@ class Backend:
                              "draft.accept": drafts.accept, "card.citation": drafts.citation})
         self.methods.update({"draft.receipt": drafts.receipt, "study.receipt": self.reviews.receipt})
         self.methods.update(self.operations.methods())
-        self.learning = LearningAgent(LearningServices(self.store.db, drafts, self.operations.settings))
+        services = LearningServices(self.store.db, drafts, self.operations.settings)
+        self.learning = LearningAgent(services, SessionHistory(self.store.db))
         self.tasks = Tasks(self.learning, self.instance, self.notify)
         self.methods.update(self.tasks.methods())
         self.methods.update({"workspace.select": self.select_workspace, "workspace.release": self.release_workspace})
@@ -128,11 +130,13 @@ class Backend:
         if asyncio.iscoroutine(result):
             result = await result
         if method == "backup.restore":
+            self.learning.sessions.reset()
             self.learning.bind_workspace(None)
             self.tasks.reset()
             self.operations.reset()
             self.reviews.pending.clear()
         elif method == "settings.save" and params["kind"] == "text":
+            self.learning.sessions.revoke()
             self.tasks.cancel_all()
         return result
 
@@ -202,6 +206,7 @@ async def serve(workspace, credentials_fd):
     finally:
         app.stopping = True
         if app.learning:
+            app.learning.sessions.reset()
             app.learning.bind_workspace(None)
         app.operations.reset()
         if app.tasks:

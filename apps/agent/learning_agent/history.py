@@ -29,6 +29,8 @@ class Entry:
     run_id: str
     call_id: str
     message: Message
+    sources: tuple[str, ...] = ()
+    incomplete: bool = False  # Derived for local readback, never used as authorization.
 
 
 @dataclass(frozen=True)
@@ -145,23 +147,26 @@ def project(recent, current, tools, budget):
     start = None
     truncated = False
     allowed = {tool.name for tool in tools}
+    sources = set()
     turn = []
     for entry in recent:
-        turn.append(entry.message)
+        turn.append(entry)
         if isinstance(entry.message, TextMessage):
-            messages = _complete(turn[::-1])
-            # Exclude the dependent answer too if an earlier tool is no
-            # longer granted. A reduced toolset cannot recover its old data.
-            if any(call.name not in allowed for item in messages if isinstance(item, ModelResponse)
-                   for call in item.tool_calls):
+            ordered = turn[::-1]
+            messages = _complete([row.message for row in ordered])
+            # An answer can depend on a tool used several prompts ago, even
+            # when it didn't call that tool again. Drop dependent turns too.
+            required = {name for row in ordered[:len(messages)] for name in row.sources}
+            if not required <= allowed:
                 truncated = True
                 break
             remaining -= sum(map(_cost, messages))
             if remaining < 0:
                 truncated = True
                 break
+            sources.update(required)
             start = entry.seq
             selected.extend(reversed(messages))
             turn = []
     system, *new = current
-    return tuple(_unique_ids([system, *reversed(selected), *new])), start, truncated
+    return tuple(_unique_ids([system, *reversed(selected), *new])), start, truncated, sources

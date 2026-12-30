@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from agent_core import Policy
 from agent_core.tools import allow, serialize
-from ai import ModelResponse, TextMessage
+from ai import ModelResponse, TextMessage, ToolResult
 from ai.codec import encode
 from .workspace import Workspace
 from .history import Conflict, Entry, Head, MemoryHistory, Receipt, project
@@ -68,7 +68,7 @@ class Sessions:
     def open(self, key):
         head = self.history.head(key)
         if key not in self._open:
-            self._open[key] = LearningSession(self.history, head)
+            self._open[key] = LearningSession(self, head)
         return self._open[key]
 
     def list(self):
@@ -85,8 +85,9 @@ class Sessions:
 
 
 class LearningSession:
-    def __init__(self, history, head):
-        self._history = history
+    def __init__(self, sessions, head):
+        self._sessions = sessions
+        self._history = sessions.history
         self.head = head
         self.grant = None
         self._active = None
@@ -97,7 +98,19 @@ class LearningSession:
         if not 1 <= limit <= 200 or after < 0:
             raise ValueError()
         self._history.head(self.head.id)
-        return self._history.page(self.head.id, after, limit)
+        # Look past a page boundary before declaring the last batch incomplete.
+        rows = self._history.page(self.head.id, after, limit)
+        for index, row in enumerate(rows):
+            if isinstance(row.message, ModelResponse) and row.message.tool_calls:
+                calls = row.message.tool_calls
+                results = rows[index+1:index+1+len(calls)]
+                if len(results) < len(calls):
+                    results = self._history.page(self.head.id, row.seq, len(calls))
+                if len(results) != len(calls) or any(
+                        item.call_id != row.call_id or not isinstance(item.message, ToolResult)
+                        or item.message.call_id != call.id for call, item in zip(calls, results)):
+                    rows[index] = replace(row, incomplete=True)
+        return rows
 
     def receipt(self, operation_id):
         self._history.head(self.head.id)
@@ -146,6 +159,7 @@ class LearningSession:
             raise Conflict()
         self.revoke()
         self._history.commit(self.head, None)
+        self._sessions._open.pop(self.head.id, None)
 
     def resume(self, op, service, workspace=None, *, share_history=False):
         scope = workspace.fingerprint() if workspace else None
@@ -179,11 +193,13 @@ class LearningSession:
             return self.page(receipt.result_seq - 1, 1)[0].message
         if self._active:
             raise Conflict()
-        self._active = agent
         call_id = str(uuid4())
         user = TextMessage("user", value.text)
         system = TextMessage("system", skill.system)
         definitions = tuple(tool.definition for tool in tools)
+        terminal = {tool.definition.name for tool in tools if tool.terminal}
+        terminal_seq = None
+        sources = set()
         budget = skill.budget
         if skill.context_window is not None:
             reserved = skill.output_reserve + (skill.tool_reserve if tools else 0)
@@ -198,27 +214,39 @@ class LearningSession:
 
         def entry(message):
             return Entry(self.head.revision + 1, str(uuid4()), time.time_ns() // 1000000,
-                         agent.run.id, call_id, message)
+                         agent.run.id, call_id, message, tuple(sorted(sources)))
 
         def select(current):
             guard()
             # Freeze the old prefix. The loop already has every new message.
             previous = self._history.recent(self.head.id, receipt.revision)
-            messages, start, trimmed = project(previous, current, definitions, budget)
+            messages, start, trimmed, required = project(previous, current, definitions, budget)
+            sources.update(required)
             self.context_start = start or receipt.revision
             self.truncated = trimmed
             return messages
 
         def record(message):
+            nonlocal terminal_seq
             guard()
-            if isinstance(message, ModelResponse) and not message.tool_calls:
-                skill.validate(message)
-                guard()
-                row = entry(message)
-                self._commit(replace(receipt, result_seq=row.seq), row)
-            else:
-                self._commit(entry=entry(message))
+            result_seq = None
+            if isinstance(message, ModelResponse):
+                sources.update(call.name for call in message.tool_calls)
+                if not message.tool_calls:
+                    skill.validate(message)
+                    result_seq = self.head.revision + 1
+                elif message.tool_calls[0].name in terminal:
+                    # Exclusive terminal tools must pass validation before execution.
+                    skill.validate(message)
+                    terminal_seq = self.head.revision + 1
+            elif terminal_seq is not None:
+                # Only the paired return completes a terminal operation.
+                result_seq = terminal_seq
+            guard()
+            completed = replace(receipt, result_seq=result_seq) if result_seq else None
+            self._commit(completed, entry(message))
 
+        self._active = agent
         try:
             guard()
             self._commit(receipt, entry(user))
@@ -227,10 +255,6 @@ class LearningSession:
                             record=record)
             reply = await agent.prompt((system, user), policy, tools, call_id=call_id)
             guard()
-            if reply.tool_calls:  # An exclusive terminal tool returned a paired receipt.
-                skill.validate(reply)
-                guard()
-                self._commit(replace(receipt, result_seq=self.head.revision - 1))
             return reply
         finally:
             self._active = None

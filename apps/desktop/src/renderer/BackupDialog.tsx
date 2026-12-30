@@ -27,7 +27,7 @@ export function BackupDialog({ close }: { close: () => void }) {
   return <dialog ref={dialog} onCancel={close} aria-label="备份与恢复">
     <div className="import-pane">
       <div className="row"><h2>备份与恢复</h2><button onClick={close}>关闭</button></div>
-      <p>备份包含卡片、学习历史、提取的资料原文和草稿。密钥和录音不随备份导出。</p>
+      <p>备份包含卡片、学习历史、资料原文和资料草稿。学习会话、工具记录、密钥和录音不会导出。</p>
       <button className="primary" disabled={busy} onClick={() => run(false)}>导出备份</button>
       <button className="outline-btn" disabled={busy} onClick={() => run(true)}>恢复备份</button>
       {message && <p role="status">{message}</p>}

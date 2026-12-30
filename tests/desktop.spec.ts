@@ -299,6 +299,7 @@ test('正式复习按预览写入一次，冲突、写入失败与跨日到期',
       expect(count()).toBe(2)
       expect(snapshot()).toEqual(before)
       await button('备份与恢复').click()
+      await expect(page.getByText(/学习会话、工具记录、密钥和录音不会导出/)).toBeVisible()
       await button('恢复备份').click()
       await expect(page.getByRole('status')).toContainText('已恢复 2 张卡片')
       await button('关闭').click()
@@ -377,7 +378,7 @@ test('从 v1 卡库升级，离线自评后重启保留下一次到期时间', a
     } finally { snapshot.close() }
     const upgraded = new DatabaseSync(file, { readOnly: true })
     try {
-      expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBeGreaterThanOrEqual(6)
+      expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBeGreaterThanOrEqual(7)
       expect(upgraded.prepare('PRAGMA foreign_key_check').all()).toEqual([])
       expect(upgraded.prepare('SELECT grade, card_revision FROM review_logs').all())
         .toEqual([{ grade: 4, card_revision: 2 }])
