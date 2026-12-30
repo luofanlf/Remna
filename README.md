@@ -15,6 +15,7 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 - [产品版 · AI 可以自己做什么，哪些步骤由你决定](docs/learning-agent-product.md)
 - [开发版 · 三层架构、重构顺序与验收](docs/learning-agent.md)
 - [开发顺序、检查点与验收清单](docs/plan.md)
+- [独立 QA 验收要求与报告模板](docs/qa-acceptance.md)
 - [仓库协作与 Git 同步约定](AGENTS.md)
 
 桌面使用 Electron、React 和 TypeScript，Agent 使用 Python。资料与学习记录保存在本地。用户自行配置模型服务，Remna 的自研 Agent 负责按需调用学习工具。FSRS 负责计算复习间隔，最终评级由用户选择。
