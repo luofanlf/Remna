@@ -5,19 +5,26 @@ from pathlib import Path
 from threading import Event
 from uuid import uuid4
 
+from .files import create_read_only_tools
+
 
 class Workspace:
     def __init__(self, directory: Path, private: Path):
         if not directory.is_absolute() or directory.is_symlink():
             raise ValueError
         self.cwd = directory.resolve(strict=True)
-        self._private = private.resolve(strict=True)
-        if self.cwd == self._private or self._private in self.cwd.parents:
+        profile = private.resolve(strict=True)
+        self.private_identity = profile.stat()
+        if self.cwd == profile or profile in self.cwd.parents:
             raise ValueError
         self.id = str(uuid4())
         self._revoked = Event()
         with self._open() as fd:
             self._identity = os.fstat(fd)
+
+    def tools(self):
+        self.check()
+        return create_read_only_tools(self)
 
     def revoke(self):
         self._revoked.set()

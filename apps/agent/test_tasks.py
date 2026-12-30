@@ -140,6 +140,23 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("library.list"))["total"], 1)
         self.assertNotIn("synthetic-test-only", str(capture(self.db)) + str(self.events))
 
+    async def test_workspace_does_not_grant_files_to_grading_or_document_generation(self):
+        with TemporaryDirectory() as project:
+            selected = await self.call("workspace.select", directory=project)
+            self.assertEqual(len(self.app.learning.workspace_tools(selected["id"])), 4)
+            with patch.object(OpenAICompatible, "complete",
+                              return_value=answer(SAMPLES["grade"]["replies"][1])) as model:
+                self.assertEqual((await self.wait(await self.start(self.grade)))["type"], "completed")
+                self.assertEqual(model.await_args.args[0].tools, ())
+            with patch.object(OpenAICompatible, "complete",
+                              return_value=batch(tool("read", path="notes.txt"))) as model:
+                self.assertEqual((await self.wait(await self.start(self.generate)))["type"], "failed")
+                self.assertEqual(model.await_count, 1)
+                self.assertEqual({item.name for item in model.await_args.args[0].tools}, {
+                    "list_decks", "read_document", "search_cards", "get_document_progress", "save_drafts"
+                })
+            await self.call("workspace.release", id=selected["id"])
+
     async def test_invalid_authority_and_identity(self):
         for task in ({**self.grade, "tools": []}, {**self.grade, "back": "untrusted"},
                      {**self.generate, "preferred": "missing"}, {**self.generate, "instruction": "📚" * 251},

@@ -5,6 +5,7 @@ from typing import Callable, Optional
 from agent_core import Agent, AgentRun
 from agent_core.steering import Steering
 from . import skills
+from .workspace import Workspace
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,20 @@ class Job:
 class LearningAgent:
     def __init__(self, services):
         self.services = services
+        self.workspace: Optional[Workspace] = None
         self.actions = {"answer.grade": self._grade, "cards.generate": self._generate}
+
+    def bind_workspace(self, workspace: Optional[Workspace]):
+        if self.workspace is not None:
+            self.workspace.revoke()
+        self.workspace = workspace
+
+    def workspace_tools(self, selection_id):
+        # Only a project action can opt into this set. Never fall back to the
+        # newest selection when the caller has a stale reference.
+        if self.workspace is None or self.workspace.id != selection_id:
+            return ()
+        return self.workspace.tools()
 
     def prompt(self, run_id, action, options) -> Job:
         # Prepare and validate before the adapter supersedes an existing job.

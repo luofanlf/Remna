@@ -3,6 +3,7 @@ import asyncio
 from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from inspect import isawaitable
 from typing import Callable, Optional
 from uuid import uuid4
 
@@ -138,7 +139,7 @@ class Agent:
                        usage=tuple(self.run.usage_log[self._start:]))
             self._owner = None
 
-    async def _request(self, history, policy, bindings):
+    async def _request(self, history, policy, bindings, guards):
         self._check()
         selected = policy.transform_context(deepcopy(tuple(history)))
         messages = tuple(policy.convert_to_llm(selected))
@@ -156,10 +157,12 @@ class Agent:
                                max_tool_calls=policy.max_tools, on_delta=update)
         self._check()
         ensure(self.run.attempts < self.run.max_requests)
-        self.run.attempts += 1
         self._emit("message_start", requests=self.state.requests + 1)
         try:
             self._check()
+            for guard in guards:
+                guard()
+            self.run.attempts += 1
             count = len(self.run.usage_log)
             reply = await self._complete(request)
             ensure(isinstance(reply, ModelResponse))
@@ -177,6 +180,8 @@ class Agent:
     async def _loop(self, history, policy, tools):
         bindings = {item.definition.name: item for item in tools}
         ensure(len(bindings) == len(tools))
+        # A final turn has no definitions, but its history still contains tool output.
+        guards = tuple(item.authorize for item in tools if item.authorize is not None)
         ids, signatures = set(), set()
         for turn in range(1, policy.rounds + 1):
             self._check()
@@ -187,7 +192,7 @@ class Agent:
             self._emit("turn_start", turn=turn)
             try:
                 try:
-                    reply = await self._request(history, policy, bindings)
+                    reply = await self._request(history, policy, bindings, guards)
                 except ModelError as exc:
                     if turn != 1 or not bindings or not policy.retry_without_tools:
                         raise
@@ -195,8 +200,10 @@ class Agent:
                     if retry is None:
                         raise
                     bindings = {}
-                    reply = await self._request(retry, policy, bindings)
+                    reply = await self._request(retry, policy, bindings, guards)
                 self._check()
+                for guard in guards:
+                    guard()
                 if not reply.tool_calls:
                     ensure(isinstance(reply.content, str))
                     return reply
@@ -223,6 +230,8 @@ class Agent:
             try:
                 self._check()
                 value = binding.execute(deepcopy(call.arguments))
+                if isawaitable(value):
+                    value = await value
                 self._check()
                 content = policy.after_tool_call(call, value)
                 ensure(isinstance(content, str))

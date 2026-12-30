@@ -1,6 +1,6 @@
 # Remna Learning Agent 三层架构与开发计划 · 开发版
 
-**M8K 已支持在资料制卡中途调整方向。** 保留 M8J（`c4a0afa`）作为行为对照。第 3 节约定模型适配层、通用执行层和学习应用层的边界，第 9 节给出每步验证和交接要求。除明确注明的基线外，以下均为设计与验收目标。进度只在[总计划](plan.md)勾选。配套阅读[产品版](learning-agent-product.md)、[系统架构](architecture.md)、[桌面协议](python-sidecar.md)、[运行与工具契约](agent.md)及[交付记录](delivery.md)。
+**M8K 已接入资料引导。M9A、M9B 已接入目录和四个只读工具。** 保留 M8J（`c4a0afa`）作为行为对照。第 3 节约定模型适配层、通用执行层和学习应用层的边界，第 9 节给出每步验证和交接要求。除明确注明的基线外，以下均为设计与验收目标。进度只在[总计划](plan.md)勾选。配套阅读[产品版](learning-agent-product.md)、[系统架构](architecture.md)、[桌面协议](python-sidecar.md)、[运行与工具契约](agent.md)及[交付记录](delivery.md)。
 
 ## 1. 交付目标与不变量
 
@@ -214,9 +214,9 @@ Electron 主进程用原生选择器取得目录，通过现有私有 RPC 交给
 
 Python 用[本次目录](../apps/agent/learning_agent/workspace.py)保存 `cwd`，关闭「AI 制卡」时解除。每次工具调用都用它解析相对路径，不能调用 `os.chdir`。没有选目录或已解除关联时不提供文件工具。无需 Git、项目表、工作区服务或独立进程。读取磁盘上已保存的内容，包括未提交的改动。
 
-### 9B · 给已有循环四个工具
+### 9B · 给已有循环四个工具（已接入）
 
-在[现有学习工具](../apps/agent/learning_agent/tools.py)旁用相同的 [`Binding`](../apps/agent/agent_core/tools.py) 接口绑定 `cwd`。工具参数里只出现相对路径，根目录由应用决定。
+[文件工具](../apps/agent/learning_agent/files.py)和[现有学习工具](../apps/agent/learning_agent/tools.py)使用同一 [`Binding`](../apps/agent/agent_core/tools.py) 接口。通过 `LearningAgent.workspace_tools(selection_id)` 获取本次授权范围的四个工具。详见[参数和读取上限](agent.md)。工具参数里只出现相对路径，根目录由应用决定。
 
 | 工具 | 用途 |
 | --- | --- |

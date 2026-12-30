@@ -2,7 +2,7 @@
 from copy import deepcopy
 from dataclasses import dataclass
 import json
-from typing import Callable
+from typing import Callable, Optional
 
 from ai import ModelError, Tool, ToolCall
 from ai.codec import encode
@@ -19,6 +19,7 @@ class Binding:
     execute: Callable
     validate: Callable = dict
     terminal: bool = False
+    authorize: Optional[Callable] = None
 
 
 # Reject type mismatches for the supported JSON primitives before running any
