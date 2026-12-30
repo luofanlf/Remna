@@ -34,7 +34,7 @@ python3 -m pip install --target apps/agent/dist/pdf -r apps/agent/requirements-p
 pnpm dev
 ```
 
-退出开发窗口后可在仓库根目录执行下列检查。模型相关测试只监听本机回环地址，使用模拟服务和临时数据。端到端测试需要可用的 macOS 图形会话。
+退出开发窗口后可在仓库根目录执行下列检查。下列测试只用模拟服务和临时数据，不读取真实模型凭据。端到端测试需要可用的 macOS 图形会话。
 
 ```sh
 pnpm typecheck
@@ -54,6 +54,20 @@ sh apps/desktop/scripts/sidecar.sh
 REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" python3 -B -m unittest discover -s apps/agent -p test_backend.py
 REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm --filter remna test src/main/sidecar/credentials.test.ts src/main/sidecar/backend-tasks.test.ts
 ```
+
+## 真实文本模型测试
+
+在 Mac 上使用同一登录账户，Codex 和 DeepSeek Harness 可以共用一次配置。需要 pnpm 和 Xcode Command Line Tools，无需打开或安装 Remna。这个测试使用 [DeepSeek 官方 API](https://api-docs.deepseek.com/zh-cn/)，与桌面应用、编程助手自己的模型设置分开。
+
+1. 在 DeepSeek 开放平台创建单独的测试 Key，按可用选项限制权限和额度。确认当前检出可信。在自己的终端进入仓库，运行 `pnpm test:live:setup`。看到 `DeepSeek QA API Key (hidden):` 后粘贴并回车，输入不会显示。不要把密钥放进命令、环境变量、聊天、截图或仓库。配置只检查本机保存与读取，不发网络请求。
+2. 以后在同一账户下运行 `pnpm test:live`，或让 Agent 在仓库根目录执行一次。需要能访问登录钥匙串和 DeepSeek 的本机终端。若沙箱阻止访问，可单独授权该命令。钥匙串被锁定时由本人解锁。不要将密钥发给 Agent 排错。
+3. 换 Key 时重新执行配置。运行 `pnpm test:live:clear` 可清除本机测试凭据。停用时还应在服务端撤销 Key。
+
+**范围及费用**　每次创建临时库，用合成的 Redis 样例检查同义回答批改和 AOF 草稿生成、原文引用，不确认评级或入库。输出通过情况、预览耗时和请求尝试数。批改最多 1 次，制卡最多 6 次（含兼容重试）。每次请求设置 `max_tokens=2048`，关闭思考模式。真实调用按服务商计费，次数限制不能保证金额。正常结束后清理临时库。退出码 0 表示两项通过，1 表示执行或验收失败，2 表示未配置或凭据不可用。
+
+**密钥边界**　[配置脚本](tests/live/setup.sh)在 `~/Library/Application Support/RemnaLiveQA/` 安装本机签名的[发送程序](tests/live/request.m)。密钥保存在登录钥匙串的 `app.remna.live.deepseek` 项中。仅发送程序读取密钥，固定向 `https://api.deepseek.com/chat/completions` 调用 `deepseek-flash`，不跟随重定向。普通运行不会重新编译发送程序。[测试脚本](tests/live/run.py)通过私有连接交换请求和响应，不接收认证头，不打印模型原文。本机同账户下能执行该程序的工具也能消耗额度，只允许可信工具运行。
+
+这项测试复用学习 Agent、模型协议解析和草稿保存流程。桌面应用的网络连接、界面、应用凭据、麦克风和转写仍按[真机专项](docs/qa-acceptance.md#c-组--真机专项单独给结论)另验。普通 `pnpm test:migration` 包含此命令的离线回归，不会调用真实服务。
 
 ## 本机安装与打包
 

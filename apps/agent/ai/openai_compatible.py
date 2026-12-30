@@ -173,11 +173,12 @@ class OpenAICompatible:
     """Bind a trusted endpoint for the duration of a request or capability probe."""
 
     def __init__(self, base: str, model: Model, key: str, *,
-                 usage_log: Optional[list[Optional[Usage]]] = None):
+                 usage_log: Optional[list[Optional[Usage]]] = None, exchange_factory=Exchange):
         self.base = base
         self.model = model
         self._key = key
         self._usage_log = usage_log
+        self._exchange_factory = exchange_factory
 
     async def _send(self, request: ModelRequest, stream=None, **options):
         messages = [_message(item) for item in request.messages]
@@ -194,7 +195,7 @@ class OpenAICompatible:
             ]
         if stream is not None:
             payload["stream"] = True
-        exchange = Exchange()
+        exchange = self._exchange_factory()
         usage = None
         try:
             result = await exchange.request(self.base + "/chat/completions", self._key,

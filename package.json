@@ -8,7 +8,10 @@
     "build": "pnpm --filter remna build",
     "typecheck": "tsc --noEmit",
     "test": "pnpm --filter remna test",
-    "test:migration": "python3 -B -m unittest discover -s apps/agent && pnpm --filter remna test src/main/sidecar src/preload",
+    "test:live:setup": "sh tests/live/setup.sh",
+    "test:live": "/usr/bin/python3 -I -B -S tests/live/run.py",
+    "test:live:clear": "sh tests/live/setup.sh clear",
+    "test:migration": "python3 -B -m unittest discover -s apps/agent && python3 -I -B -S -m unittest discover -s tests/live && pnpm --filter remna test src/main/sidecar src/preload",
     "e2e": "pnpm build && REMNA_BACKGROUND=1 playwright test",
     "e2e:visible": "pnpm build && REMNA_BACKGROUND=0 playwright test"
   },
