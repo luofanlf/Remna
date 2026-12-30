@@ -9,6 +9,8 @@ from pathlib import Path
 import sys
 import uuid
 
+from learning_agent.agent import LearningAgent
+
 from .credentials import NativeChannel, Settings
 from .operations import Operations
 from .backup import Backup, unique_object
@@ -17,7 +19,6 @@ from .documents import Documents, consume
 from .drafts import Drafts
 from .library import Library
 from .reviews import Reviews
-from learning_agent.agent import LearningAgent
 from .learning import LearningServices
 from .tasks import Tasks
 from .errors import Failure, check, require

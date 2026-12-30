@@ -50,6 +50,9 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((agent.run.turns, agent.run.attempts), (3, 3))
         self.assertEqual(agent.state.usage, (answer.usage,))
         self.assertEqual(len(agent.run.usage_log), 3)
+        self.assertEqual(agent.run.token_counts(), {
+            "input_tokens": (4, 2), "output_tokens": (None, 3), "total_tokens": (20, 1),
+        })
         with self.assertRaises(ModelError):
             await agent.prompt(INPUT, POLICY)
         self.assertEqual(model.await_count, 3)
@@ -77,7 +80,7 @@ class AgentTest(unittest.IsolatedAsyncioTestCase):
         execute = Mock(return_value=12)
         tool = replace(FAHRENHEIT, execute=execute)
         for other in (ToolCall("x", "missing", {}), ToolCall("x", "convert", {"c": 4, "x": 5}),
-                      invoke("b", 3), invoke("a", 4), invoke("x", 1)):
+                      invoke("b", 3), invoke("a", 4), invoke("x", 1), invoke("c", True)):
             model = AsyncMock(return_value=calls(invoke("a", 1), other))
             agent = Agent(AgentRun("test", 3, 3), model)
             with self.assertRaises(ModelError):

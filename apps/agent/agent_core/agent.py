@@ -20,6 +20,14 @@ class AgentRun:
     cancelled: bool = False
     usage_log: list[Optional[Usage]] = field(default_factory=list)
 
+    def token_counts(self):
+        """Each component reports (known subtotal, number of missing measurements)."""
+        counts = {}
+        for key in ("input_tokens", "output_tokens", "total_tokens"):
+            known = [getattr(row, key) for row in self.usage_log if row and getattr(row, key) is not None]
+            counts[key] = (sum(known) if known else None, len(self.usage_log) - len(known))
+        return counts
+
     def check(self):
         if self.cancelled:
             raise asyncio.CancelledError
@@ -144,11 +152,14 @@ class Agent:
             self._check()
             count = len(self.run.usage_log)
             reply = await self._complete(request)
+            ensure(isinstance(reply, ModelResponse))
             # The transport records physical sends, including failures. Injected models
             # may instead provide their usage only on the completed response.
             if len(self.run.usage_log) == count:
                 self.run.usage_log.append(reply.usage)
             self._check()
+            ensure(reply.stop_reason in ("stop", "tool_use", "unknown"))
+            ensure(reply.stop_reason != "tool_use" or reply.tool_calls)
             return reply
         finally:
             self._emit("message_end", usage=tuple(self.run.usage_log[self._start:]))
@@ -161,6 +172,8 @@ class Agent:
             self._check()
             ensure(self.run.turns < self.run.max_turns)
             self.run.turns += 1
+            if turn == policy.rounds:
+                bindings = {}  # Reserve the last turn for the final response.
             self._emit("turn_start", turn=turn)
             try:
                 try:
@@ -179,27 +192,30 @@ class Agent:
                     return reply
                 ensure(turn < policy.rounds)
                 batch = prepare(reply.tool_calls, bindings, ids, signatures, policy.max_tools)
-                for _, call in batch:
-                    self._check()
-                    policy.before_tool_call(deepcopy(call))
-                history.append(reply)
-                for i, (binding, call) in enumerate(batch):
-                    self._check()
-                    await asyncio.sleep(0)  # Let revocation interrupt a multi-tool batch.
-                    self._check()
-                    self._emit("tool_execution_start", pending=len(batch) - i)
-                    try:
-                        self._check()
-                        value = binding.execute(deepcopy(call.arguments))
-                        self._check()
-                        content = policy.after_tool_call(call, value)
-                        ensure(isinstance(content, str))
-                        history.append(ToolResult(call.id, content))
-                    finally:
-                        self._emit("tool_execution_end", pending=len(batch) - i - 1)
+                await self._execute(batch, history, reply, policy)
                 if batch[0][0].terminal:
                     check_pairs(history[-2:])  # One exclusive call and its receipt.
                     return reply
             finally:
                 self._emit("turn_end")
         raise ModelError()
+
+    async def _execute(self, batch, history, reply, policy):
+        for _, call in batch:
+            self._check()
+            policy.before_tool_call(deepcopy(call))
+        history.append(reply)
+        for i, (binding, call) in enumerate(batch):
+            self._check()
+            await asyncio.sleep(0)  # Let revocation interrupt a multi-tool batch.
+            self._check()
+            self._emit("tool_execution_start", pending=len(batch) - i)
+            try:
+                self._check()
+                value = binding.execute(deepcopy(call.arguments))
+                self._check()
+                content = policy.after_tool_call(call, value)
+                ensure(isinstance(content, str))
+                history.append(ToolResult(call.id, content))
+            finally:
+                self._emit("tool_execution_end", pending=len(batch) - i - 1)

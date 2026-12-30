@@ -262,3 +262,25 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
         state = await self.call("draft.list", documentId=self.key)
         self.assertEqual((state["completed"], state["total"]), (0, 0))
         self.assertEqual([e["type"] for e in self.events], ["started", "failed"])
+
+    async def test_next_input_is_frozen_only_after_committed_progress(self):
+        learning = self.tasks.learning
+        material = learning.services.material({k: v for k, v in self.generate.items() if k != "kind"})
+        seen = []
+
+        def progress(completed, total):
+            self.assertFalse(self.db.in_transaction)
+            self.assertEqual(material.completed, completed)
+            seen.append((completed, total))
+            material.instruction = "next section only"
+
+        replies = [batch(tool("read_document")), answer({"cards": []}), answer({"cards": []})]
+        with patch.object(learning.services, "material", return_value=material), \
+                patch.object(OpenAICompatible, "complete", side_effect=replies) as model:
+            job = learning.prompt("test", "cards.generate", {})
+            await job.execute(progress)
+            instructions = [json.loads(entry.args[0].messages[1].content)["request"]
+                            for entry in model.await_args_list]
+        self.assertEqual(instructions, ["只问 RDB", "只问 RDB", "next section only"])
+        self.assertEqual(seen, [(1, 2), (2, 2)])
+        self.assertNotIn("task.steer", self.app.methods)

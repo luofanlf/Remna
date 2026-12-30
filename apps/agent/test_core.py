@@ -85,6 +85,7 @@ class LearningSkillsTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ModelError):
             await generate(model, tools)
         self.assertEqual((model.await_count, search.call_count), (5, 4))
+        self.assertEqual(model.await_args.args[0].tools, ())
 
     async def test_only_first_incompatible_tool_request_can_retry(self):
         for status in (400, 422, 501):

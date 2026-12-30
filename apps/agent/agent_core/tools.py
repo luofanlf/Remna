@@ -21,6 +21,12 @@ class Binding:
     terminal: bool = False
 
 
+# Reject type mismatches for the supported JSON primitives before running any
+# tool in a batch. Each binding validates its nested shape and business limits.
+TYPES = {"number": (int, float), "integer": (int,), "string": (str,), "array": (list,),
+         "boolean": (bool,), "object": (dict,), "null": (type(None),)}
+
+
 def prepare(calls, bindings, ids, signatures, limit):
     ensure(0 < len(calls) <= limit)
     batch = []
@@ -33,6 +39,9 @@ def prepare(calls, bindings, ids, signatures, limit):
         ensure(not binding.terminal or len(calls) == 1)
         schema = binding.definition.parameters
         ensure(set(schema.get("required", ())) <= call.arguments.keys() <= schema["properties"].keys())
+        for key, value in call.arguments.items():
+            kind = schema["properties"][key].get("type")
+            ensure(type(value) in TYPES.get(kind, ()))
         args = binding.validate(deepcopy(call.arguments))
         signature = (call.name, json.dumps(args, sort_keys=True, allow_nan=False))
         ensure(signature not in signatures)
