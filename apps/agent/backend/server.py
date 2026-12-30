@@ -17,6 +17,8 @@ from .documents import Documents, consume
 from .drafts import Drafts
 from .library import Library
 from .reviews import Reviews
+from learning_agent.agent import LearningAgent
+from .learning import LearningServices
 from .tasks import Tasks
 from .errors import Failure, check, require
 
@@ -81,7 +83,8 @@ class Backend:
                              "draft.accept": drafts.accept, "card.citation": drafts.citation})
         self.methods.update({"draft.receipt": drafts.receipt, "study.receipt": self.reviews.receipt})
         self.methods.update(self.operations.methods())
-        self.tasks = Tasks(self.store.db, drafts, self.operations.settings, self.instance, self.notify)
+        learning = LearningAgent(LearningServices(self.store.db, drafts, self.operations.settings))
+        self.tasks = Tasks(learning, self.instance, self.notify)
         self.methods.update(self.tasks.methods())
         self.ready = True
         return {**self.health({}), "version": 2, "maxFrame": MAX_FRAME,

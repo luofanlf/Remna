@@ -1,4 +1,3 @@
-from dataclasses import replace
 import json
 import unittest
 from unittest.mock import AsyncMock, Mock
@@ -7,6 +6,7 @@ from ai import ModelError, ModelResponse, ToolCall
 from backend.inputs import size
 from agent_core import Agent, AgentRun
 from learning_agent import skills
+from learning_agent.tools import Section
 from backend.errors import Failure
 from backend.reviews import compact, validate_feedback
 from test_storage import FIXTURES
@@ -26,8 +26,8 @@ def batch(*calls):
     return ModelResponse(None, calls, "tool_use")
 
 
-def generate(data, model, tools):
-    return skills.generate(Agent(AgentRun("test", 5, 6), model), data, tools)
+def generate(model, section):
+    return skills.generate(Agent(AgentRun("test", 5, 6), model), section)
 
 
 class LearningSkillsTest(unittest.IsolatedAsyncioTestCase):
@@ -37,17 +37,18 @@ class LearningSkillsTest(unittest.IsolatedAsyncioTestCase):
         self.data = {"preferred": "", "request": sample["instruction"], "section": self.section}
 
     def tools(self):
-        return skills.section_tools(self.section, ["deck"] * 70, ["RDB" + "📚" * 200] * 10)
+        return Section(self.section, 0, 1, "", self.data["request"], lambda: ["deck"] * 70,
+                       lambda _: ["RDB" + "📚" * 200] * 10, lambda: None)
 
     async def test_prompt_and_result_pairing(self):
         first = batch(tool("read_document"), tool("list_decks", "b"),
                       tool("search_cards", "c", keyword="rdb"))
         model = AsyncMock(side_effect=[first, answer({"cards": []})])
-        self.assertEqual(await generate(self.data, model, self.tools()), [])
+        self.assertEqual(await generate(model, self.tools()), [])
         before, after = [entry.args[0] for entry in model.await_args_list]
         history = before.messages
         self.assertEqual(len(history), 2)
-        self.assertEqual(history[1].content, compact(self.data))
+        self.assertEqual(json.loads(history[1].content), {**self.data, "progress": self.tools().progress()})
         self.assertEqual(after.messages[:3], history + (first,))
         results = after.messages[3:]
         self.assertEqual([item.call_id for item in results], ["t", "b", "c"])
@@ -63,30 +64,32 @@ class LearningSkillsTest(unittest.IsolatedAsyncioTestCase):
                         tool("read_document", "x", documentId="another"), tool("list_decks"),
                         tool("read_document", "x"), tool("search_cards", "x", keyword=" ")):
             run = Mock()
-            tools = (self.tools()[0], skills.tool("read_document", "read", run), self.tools()[2])
+            tools = self.tools()
+            tools.after = run
             with self.assertRaises(ModelError):
-                await generate(self.data, AsyncMock(return_value=batch(valid, invalid)), tools)
+                await generate(AsyncMock(return_value=batch(valid, invalid)), tools)
             run.assert_not_called()
         with self.assertRaises(ModelError):
-            await generate(self.data, AsyncMock(return_value=batch(*([valid] * 7))), self.tools())
+            await generate(AsyncMock(return_value=batch(*([valid] * 7))), self.tools())
 
     async def test_repeated_id_signature_and_budget(self):
         for repeated in (tool("list_decks", "first"), tool("search_cards", "next", keyword=" RDB ")):
             model = AsyncMock(side_effect=[batch(tool("search_cards", "first", keyword="rdb")), batch(repeated)])
             with self.assertRaises(ModelError):
-                await generate(self.data, model, self.tools())
+                await generate(model, self.tools())
             self.assertEqual(model.await_count, 2)
         model = AsyncMock(side_effect=[batch(tool("search_cards", str(i), keyword=str(i))) for i in range(5)])
         search = Mock(return_value=[])
-        tools = (replace(self.tools()[2], execute=search),)
+        tools = self.tools()
+        tools.search = search
         with self.assertRaises(ModelError):
-            await generate(self.data, model, tools)
+            await generate(model, tools)
         self.assertEqual((model.await_count, search.call_count), (5, 4))
 
     async def test_only_first_incompatible_tool_request_can_retry(self):
         for status in (400, 422, 501):
             model = AsyncMock(side_effect=[ModelError(status), answer({"cards": []})])
-            await generate(self.data, model, self.tools())
+            await generate(model, self.tools())
             self.assertEqual(model.await_count, 2)
             self.assertEqual(model.await_args.args[0].tools, ())
             self.assertEqual(model.await_args.args[0].max_message_units, 32000)
@@ -94,7 +97,7 @@ class LearningSkillsTest(unittest.IsolatedAsyncioTestCase):
                         [batch(tool("list_decks")), ModelError(400)], [answer({})], [ModelResponse("broken")]):
             model = AsyncMock(side_effect=replies)
             with self.assertRaises((Failure, ModelError)):
-                await generate(self.data, model, self.tools())
+                await generate(model, self.tools())
             self.assertEqual(model.await_count, len(replies))
 
     async def test_grade_one_shot_and_no_tools(self):

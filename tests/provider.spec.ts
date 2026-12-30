@@ -42,19 +42,22 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
     }
     const payload = JSON.parse(body)
     if (payload.tools && payload.messages[0].role === 'system') {
-      if (JSON.parse(payload.messages[1].content).section.text === '首次导入') {
+      const section = JSON.parse(payload.messages[1].content).section
+      if (section.text === '首次导入') {
         pendingReload = true
         res.once('close', () => { disconnected = true })
         return
       }
       if (payload.messages.length === 2) {
         const message = { role: 'assistant', tool_calls: [
-          { id: '1', type: 'function', function: { name: 'search_cards', arguments: '{"keyword":"Redis"}' } }
+          { id: '1', type: 'function', function: { name: 'search_cards', arguments: '{"keyword":"Redis"}' } },
+          ...(section.partial ? [{ id: '2', type: 'function', function: { name: 'read_document', arguments: '{}' } }] : [])
         ] }
         res.end(JSON.stringify({ choices: [{ message }] }))
         return
       }
-      const second = JSON.parse(payload.messages[1].content).section.text.includes('AOF')
+      const source = section.partial ? JSON.parse(payload.messages.at(-1).content) : section
+      const second = source.text.includes('AOF')
       if (!second) firstSections++
       if (second && ++secondSections === 1) await paused
       else if (second && secondSections === 2) {
@@ -65,7 +68,10 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
         category: 'Redis', front: second ? 'AOF 记录什么' : '快照类型',
         quote: second ? '写命令' : '快照', back: second ? '写命令' : '快照'
       }]
-      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ cards }) } }] }))
+      const message = second ? { content: JSON.stringify({ cards }) } : {
+        tool_calls: [{ id: '3', type: 'function', function: { name: 'save_drafts', arguments: JSON.stringify({ cards }) } }]
+      }
+      res.end(JSON.stringify({ choices: [{ message }] }))
       return
     }
     if (payload.messages[0].role === 'system') {

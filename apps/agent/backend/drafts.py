@@ -29,10 +29,12 @@ class Drafts:
             return index, doc["sections"][index]
         return None
 
-    def save(self, key, index, cards, preferred=""):
+    def save(self, key, index, cards, preferred="", *, check_write=None):
         integer(index)
         require(isinstance(cards, list) and len(cards) <= 20)
         with transaction(self.db):
+            if check_write:
+                check_write()
             current = self.resume(key)
             check(current and current[0] == index)
             for item in cards:
@@ -44,6 +46,7 @@ class Drafts:
                     VALUES (?,?,?,?,?,?,?) ON CONFLICT(document_id,front) DO NOTHING""",
                     (new_id(), key, index, front, back, preferred or category, quote))
             self.db.execute("INSERT INTO completed_sections VALUES (?,?)", (key, index))
+        return index + 1
 
     def list(self, p):
         fields(p, "documentId", "limit offset")

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from ai import ModelError, Usage, transport
 from agent_core import Agent, AgentRun
 from learning_agent import skills
+from learning_agent.tools import Section
 from backend.credentials import address
 from backend.errors import Failure
 from backend.inputs import new_id
@@ -103,6 +104,9 @@ class ProviderTest(Loopback):
             self.assertNotIn(b"synthetic-test-only", body)
             self.assertEqual(json.loads(body)["model"], "probe")
 
+    def section(self):
+        return Section({"location": "1", "text": "x" * 3800}, 0, 1, "", "", list, lambda _: [], lambda: None)
+
     async def test_compatibility_retry_counts_both_requests(self):
         self.replies = [(422, {}), (200, {
             "choices": [{"message": {"content": '{"cards":[]}'}}],
@@ -110,12 +114,14 @@ class ProviderTest(Loopback):
         })]
         usage = []
         client = await self.app.operations.settings.text_client("chat", usage_log=usage)
-        result = await skills.generate(Agent(AgentRun("test", 5, 6), client.complete), {}, skills.section_tools({}, [], []))
+        result = await skills.generate(Agent(AgentRun("test", 5, 6), client.complete), self.section())
         self.assertEqual(result, [])
         first, second = [json.loads(body) for _, body in self.requests]
         self.assertEqual([tool["function"]["name"] for tool in first.pop("tools")],
-                         ["list_decks", "read_document", "search_cards"])
-        self.assertEqual(first, second)
+                         ["list_decks", "read_document", "search_cards", "get_document_progress", "save_drafts"])
+        self.assertNotIn("tools", second)
+        self.assertTrue(json.loads(first["messages"][1]["content"])["section"]["partial"])
+        self.assertEqual(json.loads(second["messages"][1]["content"])["section"], self.section().source)
         self.assertEqual(usage, [None, Usage(output_tokens=5)])
 
     async def test_serialized_history_limit_before_second_send(self):
@@ -125,7 +131,7 @@ class ProviderTest(Loopback):
             ]}}]}
         client = await self.app.operations.settings.text_client("chat")
         with self.assertRaises(ModelError):
-            await skills.generate(Agent(AgentRun("test", 5, 6), client.complete), {}, skills.section_tools({}, [], []))
+            await skills.generate(Agent(AgentRun("test", 5, 6), client.complete), self.section())
         self.assertEqual(len(self.requests), 1)
 
     async def test_audio_and_privacy(self):

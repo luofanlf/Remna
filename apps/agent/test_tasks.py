@@ -27,7 +27,7 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
         self.tasks = self.app.tasks
         self.addAsyncCleanup(self.tasks.close)
         self.native = Native("http://127.0.0.1:1/v1")
-        self.tasks.settings.channel = self.native
+        self.app.operations.settings.channel = self.native
         self.deck = (await self.call("deck.create", name="目标"))["id"]
         self.card = await self.call("card.create", deckId=self.deck, front="RDB 保存什么？", back="快照")
         doc = await self.call("document.import", title="文档", text="a" * 3800 + "\n\nRDB 保存快照。")
@@ -98,7 +98,7 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(map(len, history)), [2, 5, 2])
             self.assertEqual(json.loads(history[0][1].content)["preferred"], "目标")
             self.assertEqual(self.events[1]["completed"], 1)
-        self.assertEqual(self.tasks.drafts.completed(self.key), 1)
+        self.assertEqual((await self.call("draft.list", documentId=self.key))["completed"], 1)
         with patch.object(OpenAICompatible, "complete", return_value=answer(SAMPLES["generate"]["replies"][0])) as chat:
             done = await self.wait(await self.start(self.generate))
             self.assertEqual(done["type"], "completed")
@@ -148,7 +148,7 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
             await self.call("task.cancel", taskId=second)
             self.assertEqual((await self.wait(second))["type"], "cancelled")
             await self.tasks.close()
-        self.assertEqual(self.tasks.drafts.completed(self.key), 0)
+        self.assertEqual((await self.call("draft.list", documentId=self.key))["completed"], 0)
 
     async def test_restore_and_configuration_revoke_grants(self):
         await self.call("backup.export")
@@ -164,7 +164,7 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(OpenAICompatible, "complete", side_effect=changed):
             result = await self.wait(await self.start(self.generate))
             self.assertEqual(result["type"], "failed")
-        self.assertEqual(self.tasks.drafts.completed(self.key), 0)
+        self.assertEqual((await self.call("draft.list", documentId=self.key))["completed"], 0)
 
     async def test_skill_timeout_no_retry(self):
         async def slow(request):
@@ -174,3 +174,91 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
             result = await self.wait(await self.start(self.grade))
             self.assertEqual(result["code"], "model")
             self.assertEqual(chat.await_count, 1)
+
+    async def test_autonomous_three_sections_receipts_and_restart(self):
+        notes = "x" * 3800 + "\n\nRDB 保存快照。" + "y" * 3790 + "\n\nAOF 记录写命令。"
+        doc = await self.call("document.import", title="Redis", text=notes)
+        params = {**self.generate, "documentId": doc["id"]}
+        card = dict(front="何时使用 RDB？", back="保留快照", category="Redis", quote="RDB 保存快照")
+        replies = [
+            batch(tool("read_document")), batch(tool("save_drafts", "empty", cards=[])),
+            batch(tool("search_cards", keyword="rdb"), tool("get_document_progress", "p")),
+            batch(tool("read_document", "full")), batch(tool("save_drafts", "s", cards=[card])),
+            answer({"cards": [dict(card, quote="错误引用")]}),
+        ]
+        with patch.object(OpenAICompatible, "complete", side_effect=replies) as model:
+            key = await self.start(params)
+            agent = self.tasks.active[params["kind"]].job.agent
+            trace = []
+            agent.subscribe(trace.append)
+            failed = await self.wait(key)
+            self.assertEqual(failed["type"], "failed")
+            self.assertEqual([e["completed"] for e in self.events if e["type"] == "progress"], [1, 2])
+            self.assertEqual(len({s.call_id for s in trace if s.phase == "agent_end"}), 3)
+            self.assertTrue(all(s.run_id == key for s in trace))
+            self.assertEqual(agent.run.attempts, 6)
+            requests = [item.args[0] for item in model.await_args_list]
+            self.assertEqual([len(r.messages) for r in requests], [2, 4, 2, 5, 7, 2])
+            self.assertNotIn("x" * 3800, requests[0].messages[1].content)
+            self.assertNotIn("AOF", str(requests[2]))
+            self.assertEqual(json.loads(requests[3].messages[-2].content), ["RDB 保存什么？"])
+            self.assertEqual(json.loads(requests[3].messages[-1].content),
+                             {"completed": 1, "current": 2, "total": 3})
+            self.assertNotIn("y" * 3790, str(requests[5]))
+        await self.tasks.close()
+        self.db.close()
+        self.app = Backend(self.app.root, notify=self.events.append)
+        self.app.initialize({"version": 2})
+        self.addCleanup(self.app.store.db.close)
+        self.addAsyncCleanup(self.app.tasks.close)
+        self.app.operations.settings.channel = self.native
+        pending = await self.call("draft.list", documentId=doc["id"])
+        self.assertEqual((pending["completed"], pending["total"]), (2, 1))
+        self.assertEqual(pending["cards"][0]["category"], "目标")
+        final = dict(card, front="AOF 记录什么？", quote="记录写命令", back="写命令")
+        with patch.object(OpenAICompatible, "complete", return_value=answer({"cards": [final]})) as model:
+            done = await self.wait(await self.start(params))
+            self.assertEqual(done["type"], "completed")
+            self.assertIn("AOF", model.await_args.args[0].messages[1].content)
+            await self.wait(await self.start(params))
+            self.assertEqual(model.await_count, 1)
+        pending = await self.call("draft.list", documentId=doc["id"])
+        self.assertEqual((pending["completed"], pending["total"]), (3, 2))
+        self.assertEqual((await self.call("library.list"))["total"], 1)
+        self.assertEqual(self.app.store.db.execute("SELECT count(*) FROM review_logs").fetchone()[0], 0)
+
+    async def test_no_progress_for_unauthorized_or_unread_section(self):
+        save = tool("save_drafts", "s", cards=[])
+        for reply in (answer({"cards": []}), answer({"completed": True}), batch(save),
+                      batch(save, tool("read_document")), batch(tool("read_document", section=1)),
+                      batch(tool("get_document_progress", documentId="other")),
+                      batch(tool("save_drafts", cards=[], index=0))):
+            with patch.object(OpenAICompatible, "complete", return_value=reply) as model:
+                result = await self.wait(await self.start(self.generate))
+                self.assertEqual(result["type"], "failed")
+                self.assertEqual(model.await_count, 1)
+        self.assertFalse(any(e["type"] == "progress" for e in self.events))
+        self.assertEqual((await self.call("draft.list", documentId=self.key))["completed"], 0)
+
+    async def test_cancel_on_tool_return_or_before_commit(self):
+        for boundary in ("tool_execution_end", "agent_end"):
+            with patch.object(OpenAICompatible, "complete", side_effect=[
+                    batch(tool("read_document")), answer({"cards": []})]) as model:
+                key = await self.start(self.generate)
+                agent = self.tasks.active["cards.generate"].job.agent
+                agent.subscribe(lambda state: agent.abort() if state.phase == boundary else None)
+                self.assertEqual((await self.wait(key))["type"], "cancelled")
+                self.assertEqual(model.await_count, 1 if boundary == "tool_execution_end" else 2)
+        self.assertEqual((await self.call("draft.list", documentId=self.key))["completed"], 0)
+
+    async def test_failed_transaction_rolls_back_candidates_and_progress(self):
+        self.db.execute("""CREATE TEMP TRIGGER fail_commit BEFORE INSERT ON completed_sections
+                            BEGIN SELECT RAISE(ABORT, 'blocked'); END""")
+        card = dict(front="x", back="x", category="x", quote="aa")
+        with patch.object(OpenAICompatible, "complete", side_effect=[
+                batch(tool("read_document")), batch(tool("save_drafts", "s", cards=[card]))]):
+            failed = await self.wait(await self.start(self.generate))
+            self.assertEqual(failed["type"], "failed")
+        state = await self.call("draft.list", documentId=self.key)
+        self.assertEqual((state["completed"], state["total"]), (0, 0))
+        self.assertEqual([e["type"] for e in self.events], ["started", "failed"])

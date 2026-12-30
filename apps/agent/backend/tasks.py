@@ -1,17 +1,14 @@
-"""Business task lifecycle. Only this layer can turn model output into pending drafts."""
+"""Map v2 requests to cancellable jobs and publish only committed business progress."""
 import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass
 from uuid import UUID
 
-from agent_core import Agent, AgentRun
 from ai import ModelError
-from learning_agent import skills
+from learning_agent.agent import Job
 
-from .reviews import validate_feedback
-from .documents import source
 from .errors import Failure, check, require
-from .inputs import fields, identifier, reference, size, text
+from .inputs import fields
 
 
 def task_id(params):
@@ -24,17 +21,14 @@ def task_id(params):
 class Task:
     key: str
     kind: str
+    job: Job
     seq: int = 0
     worker: object = None
-    agent: Agent = None
-    version: str = ""
 
 
 class Tasks:
-    def __init__(self, db, drafts, settings, instance, notify):
-        self.db = db
-        self.drafts = drafts
-        self.settings = settings
+    def __init__(self, learning, instance, notify):
+        self.learning = learning
         self.instance = instance
         self.notify = notify
         self.active = {}
@@ -55,9 +49,9 @@ class Tasks:
         asyncio.get_running_loop().call_soon(self.notify, public)
 
     def finish(self, task, phase, **data):
-        if self.active.get(task.kind) is not task:
+        if self.active.get(task.job.scope) is not task:
             return
-        del self.active[task.kind]
+        del self.active[task.job.scope]
         self.event(task, phase, **data)
         self.finished[task.key] = None
         if len(self.finished) > 64:
@@ -72,7 +66,7 @@ class Tasks:
 
     def revoke(self, task):
         self.finish(task, "cancelled")
-        task.agent.abort()
+        task.job.abort()
         task.worker.cancel()
 
     def cancel(self, p):
@@ -96,62 +90,30 @@ class Tasks:
         self.cancel_all()
         await asyncio.gather(*self.workers, return_exceptions=True)
 
-    def card(self, ref):
-        row = self.db.execute("SELECT front,back FROM cards WHERE id=? AND revision=?", ref).fetchone()
-        check(row)
-        return dict(row)
-
-    def preferred(self, key):
-        if key == "":
-            return ""
-        row = self.db.execute("SELECT name FROM decks WHERE id=?", (identifier(key),)).fetchone()
-        check(row)
-        return row[0]
-
     def start(self, p):
         kind = p.get("kind")
-        require(kind in ("answer.grade", "cards.generate"))
-        if kind == "answer.grade":
-            fields(p, "taskId kind card response")
-            fields(p["card"], "id revision")
-            ref = reference(p["card"])
-            args = ref, {**self.card(ref), "response": text(p["response"], 20000)}
-            action = self.grade
-            rounds = requests = 1
-        else:
-            fields(p, "taskId kind documentId preferred instruction")
-            require(isinstance(p["instruction"], str) and size(p["instruction"]) <= 500)
-            key = p["documentId"]
-            sections = source(self.db, key)["sections"]
-            start = self.drafts.completed(key)
-            check(start <= len(sections))
-            name = self.preferred(p["preferred"])
-            decks = tuple(row[0] for row in self.db.execute(
-                "SELECT name FROM decks ORDER BY created_at,rowid LIMIT 60"))
-            fronts = tuple(row[0] for row in self.db.execute("SELECT front FROM cards ORDER BY created_at,rowid"))
-            args = p, sections, start, name, decks, fronts
-            action = self.generate
-            rounds, requests = 5 * (len(sections) - start), 6 * (len(sections) - start)
-        task = Task(task_id(p), kind)
-        check(task.key not in self.latest and len(self.workers) < 8)
-        if kind in self.active:
-            self.revoke(self.active[kind])
-        task.agent = self.agent(task, rounds, requests)
-        self.active[kind] = task
+        require(isinstance(kind, str) and kind in self.learning.actions and "taskId" in p)
+        key = task_id(p)
+        check(key not in self.latest and len(self.workers) < 8)
+        options = {k: v for k, v in p.items() if k not in ("kind", "taskId")}
+        job = self.learning.prompt(key, kind, options)
+        task = Task(key, kind, job)
+        if job.scope in self.active:
+            self.revoke(self.active[job.scope])
+        self.active[job.scope] = task
         self.event(task, "started")
-        task.worker = asyncio.create_task(self.perform(task, action, args))
+        task.worker = asyncio.create_task(self.perform(task))
         self.workers.add(task.worker)
         task.worker.add_done_callback(self.workers.discard)
-        return dict(instanceId=self.instance, taskId=task.key, accepted=True)
+        return dict(instanceId=self.instance, taskId=key, accepted=True)
 
-    def guard(self, task):
-        if self.active.get(task.kind) is not task:
-            raise asyncio.CancelledError
+    async def perform(self, task):
+        def progress(completed, total):
+            if self.active.get(task.job.scope) is task:
+                self.event(task, "progress", completed=completed, total=total)
 
-    async def perform(self, task, action, args):
         try:
-            result = await action(task, *args)
-            self.guard(task)
+            result = await task.job.execute(progress)
             self.finish(task, "completed", **result)
         except asyncio.CancelledError:
             self.finish(task, "cancelled")
@@ -167,40 +129,3 @@ class Tasks:
                         **({"reason": detail} if detail else {}))
         except Exception:
             self.finish(task, "failed", code="internal")
-
-    def agent(self, task, rounds, requests):
-        run = AgentRun(task.key, rounds, requests)
-
-        async def complete(request):
-            self.guard(task)
-            if not task.version:
-                task.version = (await self.settings.stored("text"))["version"]
-            client = await self.settings.text_client("chat", version=task.version, usage_log=run.usage_log)
-            self.guard(task)
-            reply = await client.complete(request)
-            self.guard(task)
-            check(task.version == (await self.settings.stored("text"))["version"])
-            self.guard(task)
-            return reply
-
-        return Agent(run, complete)
-
-    async def grade(self, task, ref, data):
-        result = await skills.grade(task.agent, data, validate_feedback)
-        self.guard(task)
-        self.card(ref)
-        return {"feedback": result}
-
-    async def generate(self, task, params, sections, start, name, decks, fronts):
-        for index in range(start, len(sections)):
-            self.guard(task)
-            check(self.preferred(params["preferred"]) == name)
-            section = sections[index]
-            data = {"preferred": name, "request": params["instruction"], "section": section}
-            tools = skills.section_tools(section, decks, fronts)
-            cards = await skills.generate(task.agent, data, tools)
-            self.guard(task)
-            check(self.preferred(params["preferred"]) == name)
-            self.drafts.save(params["documentId"], index, cards, preferred=name)
-            self.event(task, "progress", completed=index + 1, total=len(sections))
-        return {}

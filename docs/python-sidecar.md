@@ -27,7 +27,7 @@
 
 **M8J.1 已接入**　批改、制卡和连接探测经 [OpenAI 兼容适配器](../apps/agent/ai/openai_compatible.py)发送。[语音转写](../apps/agent/backend/speech.py)只共享 HTTP 传输，继续独立取得授权。模型用量留在任务内存中。模型失败仍按原有 v2 错误类别返回。
 
-**后续目标**　保持 v2 方法、字段、握手及终态语义。当前桌面 [Task 类型](../apps/desktop/src/shared/tasks.ts) 中的 `version: 1` 是界面消息版本。[任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 校验它，将 `method` 映射为 `kind`，再发 `task.start`。Python 根据已登记的业务意图构造 `LearningAgent.prompt` 的输入。禁止公开通用 Prompt、任意工具调用、原始历史或系统提示词入口。
+**M8J.3 统一入口**　保持 v2 方法、字段、握手及终态语义。当前桌面 [Task 类型](../apps/desktop/src/shared/tasks.ts) 中的 `version: 1` 是界面消息版本。[任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 校验它，将 `method` 映射为 `kind`，再发 `task.start`。Python 根据已登记的业务意图构造 `LearningAgent.prompt` 的输入。禁止公开通用 Prompt、任意工具调用、原始历史或系统提示词入口。
 
 `backend/server.py` 在启动时装配服务。`backend/tasks.py` 只对接学习层的业务意图、句柄与公开事件。`learning_agent` 选择技能和权限，`agent_core` 管理执行，`ai` 通过受信适配器请求指定服务。三层之间使用进程内调用。普通学习、备份与转写沿用独立命令。
 
@@ -42,4 +42,4 @@ Electron 继续管理系统凭据和原生文件授权。Python 凭据服务沿�
 
 **内部事件不会逐条转发。** 一个资料任务可结束多个模型循环，只有学习层确认覆盖范围并完成事务才发布成功。内部 `agent_end`、工具钩子、Token 用量及模型增量均不占用 `task.event` 的 `seq`。11B 即使启用流式接收，也只在出题结果完整并核验后展示题目。若后续需要公开细分进度或用量，先定义脱敏字段与能力协商。
 
-`save_drafts` 是计划中的模型工具，只返回待核验的提交意图。它不新增 RPC，`draft.accept`、`review.confirm` 始终由用户操作触发。M8K 才增加资料引导的白名单操作，11F 扩展到面试，13D 按需开放查重预约。新增能力须通过握手声明并同步校验客户端契约。具体时机见[开发版第 3 节](learning-agent.md)。
+`save_drafts` 是进程内的模型工具，只返回待核验的提交意图。它不新增 RPC，`draft.accept`、`review.confirm` 始终由用户操作触发。M8K 才增加资料引导的白名单操作，11F 扩展到面试，13D 按需开放查重预约。新增能力须通过握手声明并同步校验客户端契约。具体时机见[开发版第 3 节](learning-agent.md)。

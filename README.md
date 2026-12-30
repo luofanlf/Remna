@@ -4,7 +4,7 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 
 **M8J 已切换到 Python 本地后端。** Electron 启动一个随应用退出的 Python 子进程，通过私有标准流 JSON-RPC 调用它。卡库、FSRS、资料、备份、模型和 Agent 都在 Python 内运行。桌面负责界面、录音、原生文件交接、系统凭据和进程管理。验证范围见[交付记录](docs/delivery.md)。
 
-**M8J.1 已提取[模型适配层](apps/agent/ai/openai_compatible.py)。** 批改和资料制卡共用[消息与用量契约](apps/agent/ai/types.py)。语音转写单独授权，共用 HTTP 传输。M8J.2 已接入[通用循环](apps/agent/agent_core/agent.py)和[学习技能](apps/agent/learning_agent/skills.py)。下一步统一学习入口。
+**M8J.1 已提取[模型适配层](apps/agent/ai/openai_compatible.py)。** 批改和资料制卡共用[消息与用量契约](apps/agent/ai/types.py)。语音转写单独授权，共用 HTTP 传输。M8J.2 已接入[通用循环](apps/agent/agent_core/agent.py)和[学习技能](apps/agent/learning_agent/skills.py)。M8J.3 由 [LearningAgent.prompt](apps/agent/learning_agent/agent.py) 统一接收批改和制卡。
 
 ## 开发文档
 
@@ -86,6 +86,6 @@ REMNA_PACKAGED=/Applications/Remna.app/Contents/MacOS/Remna pnpm exec playwright
 
 ## 导入制卡
 
-侧栏「AI 制卡」支持 Markdown、TXT、带文本层的 PDF 和粘贴文本。首次导入 PDF 需要先核对样段并确认。提取的文字保存在本机。首次导入可直接点击「配置文本模型」，保存后会回到当前资料。选择目标分类或采用 AI 建议，点击「生成卡片」。按段生成时模型可查询分类和匹配的题目摘要。失败后重新打开资料可以继续。核对引用、修改问题和背面、勾选后确认入库。
+侧栏「AI 制卡」支持 Markdown、TXT、带文本层的 PDF 和粘贴文本。首次导入 PDF 需要先核对样段并确认。提取的文字保存在本机。首次导入可直接点击「配置文本模型」，保存后会回到当前资料。选择目标分类或采用 AI 建议，点击「生成卡片」。模型按段处理，能查询进度、分类和匹配的题目摘要。较长的段落先发开头，模型拿到本段完整原文后才能交候选。失败后重新打开资料可以继续。核对引用、修改问题和背面、勾选后确认入库。
 
 「备份与恢复」可导出 .remna 文件，包含提取的资料原文、草稿、分类、卡片和学习记录。文件未加密，模型设置需在目标机器单独配置。恢复会替换本地学习数据，恢复前副本写在应用数据目录的 `before-restore-<UUID>.remna`，每次恢复单独保留。

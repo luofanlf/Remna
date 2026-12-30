@@ -2,10 +2,11 @@
 from dataclasses import dataclass
 from typing import Callable
 
-from agent_core import Agent, Binding, Policy
-from ai import ModelError, TextMessage, Tool
+from agent_core import Agent, Policy
+from ai import ModelError, TextMessage
 from ai.codec import decode, encode
 from . import prompts
+from .tools import Section, candidates
 
 
 @dataclass(frozen=True)
@@ -34,50 +35,29 @@ async def grade(agent: Agent, source, validate: Callable):
     return feedback
 
 
-def keyword(args):
-    word = args["keyword"]
-    if not isinstance(word, str):
-        raise ModelError()
-    word = word.strip().strip("\ufeff").strip()
-    if not word or len(word.encode("utf-16-le")) > 160:
-        raise ModelError()
-    return {"keyword": word.lower()}
-
-
-def tool(name, description, execute, properties=None, validate=dict, terminal=False):
-    schema = {"type": "object", "properties": properties or {}, "required": list(properties or {}),
-              "additionalProperties": False}
-    return Binding(Tool(name, description, schema), execute, validate, terminal)
-
-
-def section_tools(section, decks, fronts):
-    def search(args):
-        matches = []
-        for front in fronts:
-            if args["keyword"] in front.lower():
-                matches.append(front[:200].encode("utf-16-le")[:400].decode("utf-16-le", "ignore"))
-                if len(matches) == 8:
-                    break
-        return matches
-
-    return (
-        tool("list_decks", "列出已有分类名称", lambda _: decks[:60]),
-        tool("read_document", "读本次授权的当前文档片段", lambda _: section),
-        tool("search_cards", "按问题关键词查询可能重复的题目", search,
-             {"keyword": {"type": "string", "minLength": 1, "maxLength": 80}}, keyword),
-    )
-
-
-async def generate(agent: Agent, source, tools):
+async def generate(agent: Agent, section: Section):
     skill = GENERATE_CARDS
-    context = (skill.prompt, source)
+    context = (skill.prompt, section.context())
 
     def retry(error):
-        return context if error.status in (400, 422, 501) else None
+        if error.status in (400, 422, 501):
+            return prompts.PLAIN, section.context(full=True)
 
-    policy = Policy(skill.rounds, skill.seconds, 32000, convert_to_llm=convert, retry_without_tools=retry)
-    reply = await agent.prompt(context, policy, tools)
-    result = decode(reply.content)
-    if result.keys() != {"cards"}:
+    def select(messages):
+        section.authorize()
+        return messages
+
+    policy = Policy(skill.rounds, skill.seconds, 32000, transform_context=select,
+                    convert_to_llm=convert, before_tool_call=section.before,
+                    after_tool_call=section.after, retry_without_tools=retry)
+    reply = await agent.prompt(context, policy, section.tools())
+    if not section.provided:
         raise ModelError()
-    return result["cards"]
+    if reply.tool_calls:
+        call = reply.tool_calls[0]
+        if call.name != "save_drafts" or (reply.content or "").strip():
+            raise ModelError()
+        value = call.arguments
+    else:
+        value = decode(reply.content)
+    return candidates(value)["cards"]
