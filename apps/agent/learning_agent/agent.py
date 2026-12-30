@@ -6,6 +6,7 @@ from agent_core import Agent, AgentRun
 from agent_core.steering import Steering
 from . import skills
 from .workspace import Workspace
+from .session import SessionSkill, Sessions
 
 
 @dataclass(frozen=True)
@@ -21,13 +22,15 @@ class Job:
 
 
 class LearningAgent:
-    def __init__(self, services):
+    def __init__(self, services, history=None):
         self.services = services
+        self.sessions = Sessions(history)
         self.workspace: Optional[Workspace] = None
         self.actions = {"answer.grade": self._grade, "cards.generate": self._generate}
 
     def bind_workspace(self, workspace: Optional[Workspace]):
         if self.workspace is not None:
+            self.sessions.revoke(self.workspace)
             self.workspace.revoke()
         self.workspace = workspace
 
@@ -40,7 +43,32 @@ class LearningAgent:
 
     def prompt(self, run_id, action, options) -> Job:
         # Prepare and validate before the adapter supersedes an existing job.
+        if isinstance(action, SessionSkill):
+            return self._session(run_id, action, options)
         return self.actions[action](run_id, options)
+
+    def _session(self, run_id, skill, value):
+        # SessionSkill instances come from Python. task.start only takes named actions.
+        session = self.sessions.open(value.session_id)
+        grant = session.grant
+
+        def authorize():
+            session.check(skill, grant)
+            if grant.workspace and grant.workspace is not self.workspace:
+                raise PermissionError()
+
+        authorize()
+        tools = tuple(skill.tools)
+        if grant.workspace:
+            tools += self.workspace_tools(grant.workspace.id)
+        run = AgentRun(run_id, skill.rounds, skill.rounds)
+        agent = Agent(run, self.services.model(run, authorize, version=grant.service))
+
+        async def execute(progress=None):
+            authorize()
+            return await session.prompt(agent, skill, value, grant, tools)
+
+        return Job(session.head.id, agent, execute)
 
     def _agent(self, run, authorize):
         return Agent(run, self.services.model(run, authorize))

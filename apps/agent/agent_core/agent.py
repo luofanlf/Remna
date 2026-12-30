@@ -58,6 +58,8 @@ class Policy:
     after_tool_call: Callable = serialize
     retry_without_tools: Optional[Callable] = None
     on_text: Optional[Callable[[str], None]] = None
+    # Trusted, synchronous write barrier. Unlike observers, failures must stop the loop.
+    record: Optional[Callable] = None
 
 
 def check_pairs(messages):
@@ -111,11 +113,11 @@ class Agent:
         if asyncio.get_running_loop().time() >= self._deadline:
             raise asyncio.TimeoutError
 
-    async def prompt(self, messages, policy: Policy, tools=()):
+    async def prompt(self, messages, policy: Policy, tools=(), *, call_id=None):
         self.run.check()
         ensure(self._owner is None)
         self._owner = asyncio.current_task()
-        self._state = AgentState(self.run.id, str(uuid4()))
+        self._state = AgentState(self.run.id, call_id or str(uuid4()))
         self._start = len(self.run.usage_log)
         self._deadline = asyncio.get_running_loop().time() + policy.seconds
         error = None
@@ -206,6 +208,8 @@ class Agent:
                     guard()
                 if not reply.tool_calls:
                     ensure(isinstance(reply.content, str))
+                    if policy.record:
+                        policy.record(deepcopy(reply))
                     return reply
                 ensure(turn < policy.rounds)
                 batch = prepare(reply.tool_calls, bindings, ids, signatures, policy.max_tools)
@@ -221,6 +225,8 @@ class Agent:
         for _, call in batch:
             self._check()
             policy.before_tool_call(deepcopy(call))
+        if policy.record:
+            policy.record(deepcopy(reply))
         history.append(reply)
         for i, (binding, call) in enumerate(batch):
             self._check()
@@ -229,12 +235,17 @@ class Agent:
             self._emit("tool_execution_start", pending=len(batch) - i)
             try:
                 self._check()
+                if binding.authorize:
+                    binding.authorize()
                 value = binding.execute(deepcopy(call.arguments))
                 if isawaitable(value):
                     value = await value
                 self._check()
                 content = policy.after_tool_call(call, value)
                 ensure(isinstance(content, str))
-                history.append(ToolResult(call.id, content))
+                result = ToolResult(call.id, content)
+                if policy.record:
+                    policy.record(result)
+                history.append(result)
             finally:
                 self._emit("tool_execution_end", pending=len(batch) - i - 1)

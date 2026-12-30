@@ -238,7 +238,9 @@ Python 用[本次目录](../apps/agent/learning_agent/workspace.py)保存 `cwd`�
 
 ### 从现有循环接入
 
-现在的 [`Agent.prompt`](../apps/agent/agent_core/agent.py) 为一次调用创建局部 `history`。执行工具时，`_execute` 先放入助手的调用消息，再追加经 `after_tool_call` 处理的 `ToolResult`。下一次模型请求可以看到它们。没有工具调用的最终回复直接返回。调用结束后，[学习入口](../apps/agent/learning_agent/agent.py)没有可供下一次 Prompt 打开的通用历史。只保存最终答案会丢掉工具过程，只拷贝局部 `history` 又会漏掉最终答案。
+M9 基线的 [`Agent.prompt`](../apps/agent/agent_core/agent.py) 为一次调用创建局部 `history`。执行工具时，`_execute` 先放入助手的调用消息，再追加经 `after_tool_call` 处理的 `ToolResult`。下一次模型请求可以看到它们。没有工具调用的最终回复直接返回。调用结束后，[学习入口](../apps/agent/learning_agent/agent.py)没有可供下一次 Prompt 打开的通用历史。只保存最终答案会丢掉工具过程，只拷贝局部 `history` 又会漏掉最终答案。
+
+**10A 已接入。** Python 内部由 [学习入口](../apps/agent/learning_agent/agent.py) 接受受信的 `SessionSkill` 和 `SessionInput`。`Sessions.create` 在明确用途、接收服务的配置版本和可选目录后建立会话。每次输入只携带会话 ID、操作 ID、预期版本和新文字。`Policy.record` 同步交付已校验消息，写入失败立即停止。原有两种桌面任务不会开启会话。[两次 Prompt 测试](../apps/agent/test_sessions.py)覆盖文件工具、其他工具和失败路径。
 
 **M10 的交付标准是同一会话的第二次 Prompt 能接着第一次的工具结果工作。** 无需先实现面试，测试可以用任意已绑定工具、模拟模型和两次普通输入。保留一个通用 Learning Agent，允许多个相互隔离的会话。创建会话无需目录、题目、分类或面试状态。
 
