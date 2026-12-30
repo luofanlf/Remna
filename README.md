@@ -20,6 +20,21 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 
 桌面使用 Electron、React 和 TypeScript，Agent 使用 Python。资料与学习记录保存在本地。用户自行配置模型服务，Remna 的自研 Agent 负责按需调用学习工具。FSRS 负责计算复习间隔，最终评级由用户选择。
 
+## PR 检查
+
+发往 `main` 的 PR 由 [GitHub Actions](.github/workflows/ci.yml) 在 Ubuntu 上运行 `Remna checks`。同一 PR 有新提交时取消旧任务。安装锁定依赖后依次执行以下命令。
+
+```sh
+pnpm typecheck
+pnpm test:backend
+pnpm test
+pnpm build
+```
+
+`test:backend` 覆盖 Python 后端、SQLite 迁移和模型测试工具的离线自检。桌面单测已包含子进程协议与 preload 回归，CI 无需再跑一次 `test:migration`。构建只生成桌面应用的代码包，不启动 Electron，不打包 DMG，也不调用真实模型。
+
+提 PR 后由 Codex 启动独立 QA 子 Agent，按变更范围复验，涉及桌面流程时在 macOS 上运行后台端到端测试。CI 和 QA 的结论分开报告，由用户审批合并。
+
 ## 本地开发
 
 实测 macOS 26.5.2 arm64、Node.js 22.22.1、pnpm 10.11.1。锁文件包含 Electron 40.10.6、electron-vite 5.0.0、React 19.3.1、TypeScript 5.9.3。
@@ -57,7 +72,7 @@ REMNA_TEST_BACKEND="$PWD/apps/agent/dist/remna-agent/remna-agent" pnpm --filter 
 
 ## 真实文本模型测试
 
-在 Mac 上使用同一登录账户，Codex 和 DeepSeek Harness 可以共用一次配置。需要 pnpm 和 Xcode Command Line Tools，无需打开或安装 Remna。这个测试使用 [DeepSeek 官方 API](https://api-docs.deepseek.com/zh-cn/)，与桌面应用、编程助手自己的模型设置分开。
+在 Mac 上按登录账户配置一次。需要 pnpm 和 Xcode Command Line Tools，无需打开或安装 Remna。这个可选测试使用 [DeepSeek 官方 API](https://api-docs.deepseek.com/zh-cn/)，与桌面应用、编程助手自己的模型设置分开。
 
 1. 在 DeepSeek 开放平台创建单独的测试 Key，按可用选项限制权限和额度。确认当前检出可信。在自己的终端进入仓库，运行 `pnpm test:live:setup`。看到 `DeepSeek QA API Key (hidden):` 后粘贴并回车，输入不会显示。不要把密钥放进命令、环境变量、聊天、截图或仓库。配置只检查本机保存与读取，不发网络请求。
 2. 以后在同一账户下运行 `pnpm test:live`，或让 Agent 在仓库根目录执行一次。需要能访问登录钥匙串和 DeepSeek 的本机终端。若沙箱阻止访问，可单独授权该命令。钥匙串被锁定时由本人解锁。不要将密钥发给 Agent 排错。

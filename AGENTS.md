@@ -2,7 +2,13 @@
 
 先读 [README](README.md) 和[开发计划](docs/plan.md)。产品行为以 [MVP 约定](docs/product.md) 为准，工程边界见[架构](docs/architecture.md)与 [Agent 协议](docs/agent.md)。用户的新要求优先，行为发生变化时同步修订关联文档。
 
-## 后台开发与 QA（Codex、DeepSeek Harness 及其他自动化）
+## PR 与独立 QA
+
+- 开发者先在工作分支完成自检。创建指向 `main` 的 PR 后，由 Codex 启动独立 QA 子 Agent，提供 PR 链接、基线、待测提交 SHA 和验收目标。后续更新需针对最新提交复验受影响范围。
+- QA 子 Agent 独立检查差异、复跑相关用例并报告可复现的问题、风险和未验证项，不修改被测代码、不提交或合并。按[验收要求](docs/qa-acceptance.md)选择专项。开发者修复后交回 QA 复验。
+- 分开报告 GitHub Actions 结果和 QA 结论。PR 留给用户审批，未经用户明确指示不合并。
+
+## 后台开发与 QA
 
 - 默认运行 `pnpm e2e`。通过 Playwright 直接操作隐藏的 Electron 窗口并截图，使用独立临时资料库、合成音轨及模拟的钥匙串和系统对话框。不得抢占前台、接管用户鼠标键盘、关闭用户实例或自动打开浏览器、报告和 Finder。
 - 独立 QA 配置、脚本和子进程显式传递 `REMNA_BACKGROUND=1`，启动前确认目标构建支持后台模式。旧检出或旧安装包不支持时，记录阻塞，继续不需要窗口的检查。不得静默切换到前台。
