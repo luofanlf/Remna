@@ -6,6 +6,8 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 
 **Learning Agent 三层架构**　批改和资料制卡都从 [LearningAgent.prompt](apps/agent/learning_agent/agent.py) 进入。[学习技能](apps/agent/learning_agent/skills.py)确定上下文和工具范围，[通用循环](apps/agent/agent_core/agent.py)执行模型和工具调用，[模型适配层](apps/agent/ai/openai_compatible.py)负责协议转换。三层共用一个 Python 子进程，语音转写单独授权。
 
+**开发进度**　M9–M10 已具备工作目录、四个只读工具和本机会话。M11 计划在「AI 制卡」中提供[项目面试](docs/learning-agent-product.md)，支持多轮问答、途中调整方向、挑选问答生成多张卡和逐张审核。长会话压缩安排在 M12，语音答题、导入问答和预约查重安排在 M13。详见[分阶段计划](docs/plan.md)。
+
 ## 开发文档
 
 - [产品范围、界面与验收场景](docs/product.md)
