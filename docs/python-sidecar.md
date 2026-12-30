@@ -25,7 +25,9 @@
 
 ## M8J.1–M8J.4 三层重构与协议兼容
 
-保持 v2 方法、字段、握手及终态语义。当前桌面 [Task 类型](../apps/desktop/src/shared/tasks.ts) 中的 `version: 1` 是界面消息版本。[任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 校验它，将 `method` 映射为 `kind`，再发 `task.start`。Python 根据已登记的业务意图构造 `LearningAgent.prompt` 的输入。禁止公开通用 Prompt、任意工具调用、原始历史或系统提示词入口。
+**M8J.1 已接入**　批改、制卡和连接探测经 [OpenAI 兼容适配器](../apps/agent/ai/openai_compatible.py)发送。[语音转写](../apps/agent/backend/speech.py)只共享 HTTP 传输，继续独立取得授权。模型用量留在任务内存中。模型失败仍按原有 v2 错误类别返回。
+
+**后续目标**　保持 v2 方法、字段、握手及终态语义。当前桌面 [Task 类型](../apps/desktop/src/shared/tasks.ts) 中的 `version: 1` 是界面消息版本。[任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 校验它，将 `method` 映射为 `kind`，再发 `task.start`。Python 根据已登记的业务意图构造 `LearningAgent.prompt` 的输入。禁止公开通用 Prompt、任意工具调用、原始历史或系统提示词入口。
 
 `backend/server.py` 在启动时装配服务。`backend/tasks.py` 只对接学习层的业务意图、句柄与公开事件。`learning_agent` 选择技能和权限，`agent_core` 管理执行，`ai` 通过受信适配器请求指定服务。三层之间使用进程内调用。普通学习、备份与转写沿用独立命令。
 

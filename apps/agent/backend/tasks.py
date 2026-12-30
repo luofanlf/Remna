@@ -1,12 +1,13 @@
 """Business task lifecycle. Only this layer can turn model output into pending drafts."""
 import asyncio
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Optional
 from uuid import UUID
 
-from ai import ModelError
+from ai import ModelError, Usage
 
-from . import core, provider
+from . import core
 from .documents import source
 from .errors import Failure, check, require
 from .inputs import fields, identifier, new_id, reference, size, text
@@ -26,6 +27,7 @@ class Task:
     worker: object = None
     call_id: str = ""
     version: str = ""
+    usage_log: list[Optional[Usage]] = field(default_factory=list)
 
 
 class Tasks:
@@ -153,7 +155,8 @@ class Tasks:
             self.finish(task, "failed", code="model", reason="timeout")
         except ModelError as exc:
             detail = {"httpStatus": exc.status} if exc.status else {}
-            self.finish(task, "failed", code="model", reason=exc.reason, **detail)
+            reason = exc.reason if exc.reason in ("http", "timeout", "network") else "invalid"
+            self.finish(task, "failed", code="model", reason=reason, **detail)
         except Failure as exc:
             detail = {-32602: "invalid", -32012: "timeout"}.get(exc.code)
             self.finish(task, "failed", code="state" if exc.code == -32004 else "model",
@@ -164,14 +167,14 @@ class Tasks:
     async def call(self, task, skill, data, tools=None):
         task.call_id = call_id = new_id()
 
-        async def complete(payload):
+        async def complete(request):
             self.guard(task)
             check(task.call_id == call_id)
             if not task.version:
                 task.version = (await self.settings.stored("text"))["version"]
-            endpoint = await self.settings.resolve("text", "chat", version=task.version)
+            client = await self.settings.text_client("chat", version=task.version, usage_log=task.usage_log)
             self.guard(task)
-            reply = await provider.chat(endpoint, payload)
+            reply = await client.complete(request)
             self.guard(task)
             check(task.version == (await self.settings.stored("text"))["version"])
             self.guard(task)

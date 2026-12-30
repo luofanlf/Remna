@@ -1,11 +1,11 @@
 """One history per call. Only a skill can grant tools; model replies cannot add them."""
 from dataclasses import dataclass
 
-from ai import ModelError
+from ai import Complete, ModelError, ModelRequest, TextMessage, Tool, ToolCall, ToolResult
 from ai.codec import decode
 
 from .errors import require
-from .inputs import fields, size, text
+from .inputs import fields, text
 from .prompts import GRADE, GENERATE
 from .reviews import compact, grading
 
@@ -38,11 +38,10 @@ class SectionTools:
         }
 
     def definitions(self):
-        return [{"type": "function", "function": {
-            "name": name, "description": description, "parameters": {
-                "type": "object", "properties": schema, "required": list(schema),
-                "additionalProperties": False}}}
-            for name, (description, schema, _) in self.allowed.items()]
+        return tuple(Tool(name, description, {
+            "type": "object", "properties": schema, "required": list(schema),
+            "additionalProperties": False,
+        }) for name, (description, schema, _) in self.allowed.items())
 
     def search(self, args):
         word = args["keyword"].lower()
@@ -54,31 +53,24 @@ class SectionTools:
                     break
         return matches
 
-    def batch(self, calls):
+    def batch(self, calls: tuple[ToolCall, ...]):
         # Validate the whole batch before executing even its first item.
-        require(isinstance(calls, list) and 1 <= len(calls) <= 6)
+        require(1 <= len(calls) <= 6)
         prepared = []
         for call in calls:
-            fields(call, "id type function")
-            raw_id = call["id"]
-            require(call["type"] == "function" and text(raw_id, 256) == raw_id and raw_id not in self.ids)
-            fn = call["function"]
-            fields(fn, "name arguments")
-            name = fn["name"]
-            require(isinstance(name, str) and name in self.allowed)
-            require(isinstance(fn["arguments"], str) and size(fn["arguments"]) <= 4096)
-            args = decode(fn["arguments"])
-            _, schema, execute = self.allowed[name]
+            require(text(call.id, 256) == call.id and call.id not in self.ids)
+            require(call.name in self.allowed)
+            _, schema, execute = self.allowed[call.name]
+            args = dict(call.arguments)
             require(args.keys() == schema.keys())
-            if name == "search_cards":
+            if call.name == "search_cards":
                 args["keyword"] = text(args["keyword"], 80)
-            signature = (name, args.get("keyword", "").lower())
+            signature = (call.name, args.get("keyword", "").lower())
             require(signature not in self.seen)
             self.seen.add(signature)
-            self.ids.add(raw_id)
-            prepared.append((raw_id, execute, args))
-        return [{"role": "tool", "tool_call_id": call_id, "content": compact(execute(args))}
-                for call_id, execute, args in prepared]
+            self.ids.add(call.id)
+            prepared.append((call.id, execute, args))
+        return [ToolResult(call_id, compact(execute(args))) for call_id, execute, args in prepared]
 
 
 def validate_feedback(result):
@@ -88,33 +80,29 @@ def validate_feedback(result):
     return feedback
 
 
-async def run(skill, source, complete, tools=None):
+async def run(skill: Skill, source, complete: Complete, tools=None):
     """Exactly one model invocation per round, except for the documented capability retry."""
     require((skill is GENERATE_CARDS) == (tools is not None))
-    messages = [{"role": "system", "content": skill.prompt},
-                {"role": "user", "content": compact(source)}]
+    messages = [TextMessage("system", skill.prompt), TextMessage("user", compact(source))]
+    limit = 32000 if tools else None
     for index in range(skill.rounds):
-        payload = {"messages": list(messages)}
-        if tools:
-            require(size(compact(messages)) <= 32000)
-            payload["tools"] = tools.definitions()
+        request = ModelRequest(tuple(messages), tools.definitions() if tools else (), max_message_units=limit)
         try:
-            reply = await complete(payload)
+            reply = await complete(request)
         except ModelError as exc:
             if index or not tools or exc.status not in (400, 422, 501):
                 raise
             tools = None
-            reply = await complete({"messages": list(messages)})
-        calls = reply.get("tool_calls")
-        if not calls:
-            require(isinstance(reply.get("content"), str))
-            output = decode(reply["content"])
+            reply = await complete(ModelRequest(request.messages, max_message_units=limit))
+        if not reply.tool_calls:
+            require(isinstance(reply.content, str))
+            output = decode(reply.content)
             if skill is GRADE_ANSWER:
                 return validate_feedback(output)
             fields(output, "cards")
             return output["cards"]
         require(tools and index + 1 < skill.rounds)
-        results = tools.batch(calls)
-        messages.append({"role": "assistant", **reply})
+        results = tools.batch(reply.tool_calls)
+        messages.append(reply)
         messages.extend(results)
     raise ModelError()

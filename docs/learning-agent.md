@@ -1,6 +1,6 @@
 # Remna Learning Agent 三层架构与开发计划 · 开发版
 
-**当前基线为 M8J（`c4a0afa`）。下一步依次完成 M8J.1–M8J.4，再开始 M8K。** 第 3 节约定模型适配层、通用执行层和学习应用层的边界，第 9 节给出每步验证和交接要求。除明确注明的基线外，以下均为设计与验收目标。进度只在[总计划](plan.md)勾选。配套阅读[产品版](learning-agent-product.md)、[系统架构](architecture.md)、[桌面协议](python-sidecar.md)、[运行与工具契约](agent.md)及[交付记录](delivery.md)。
+**M8J.1 已接入统一模型层。下一步是 M8J.2 通用内核。** 保留 M8J（`c4a0afa`）作为行为对照。第 3 节约定模型适配层、通用执行层和学习应用层的边界，第 9 节给出每步验证和交接要求。除明确注明的基线外，以下均为设计与验收目标。进度只在[总计划](plan.md)勾选。配套阅读[产品版](learning-agent-product.md)、[系统架构](architecture.md)、[桌面协议](python-sidecar.md)、[运行与工具契约](agent.md)及[交付记录](delivery.md)。
 
 ## 1. 交付目标与不变量
 
@@ -36,7 +36,7 @@ M8J 已完成本机后端接管。沿用 Electron 启动的单个 Python 子进�
 | [技能目录](https://github.com/earendil-works/pi/blob/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/packages/coding-agent/src/core/skills.ts#L364-L395) · [技能展开](https://github.com/earendil-works/pi/blob/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/packages/coding-agent/src/core/agent-session.ts#L2419-L2440) | 先提供名称和描述，按需载入具体说明 | 先按用户触发的方法选择内置技能。技能只提供任务规则，禁止从用户资料发现或执行脚本 |
 | [AgentSession 持久化](https://github.com/earendil-works/pi/blob/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/packages/coding-agent/src/core/agent-session.ts#L1263-L1289) · [会话投影](https://github.com/earendil-works/pi/blob/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/packages/coding-agent/src/core/session-manager.ts#L546-L584) · [压缩切点](https://github.com/earendil-works/pi/blob/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/packages/coding-agent/src/core/compaction/compaction.ts#L448-L490) | 会话层保存消息，按当前分支和压缩记录构造发给模型的上下文 | 只为面试持久化有序问答。M12 从原始轮次构建受限上下文，保留摘要的来源，不引入分支树。单卡批改继续独立 |
 
-一个值得保留的细节是 [Pi 对截断回复的处理](https://github.com/earendil-works/pi/blob/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/packages/agent/src/agent-loop.ts#L267-L286)。当输出触及长度上限，部分工具参数即使能解析也可能不完整。Remna 的 [Python 模型适配器](../apps/agent/backend/provider.py)拒绝明确的截断回复，阻止该批工具执行和结果入库。
+一个值得保留的细节是 [Pi 对截断回复的处理](https://github.com/earendil-works/pi/blob/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/packages/agent/src/agent-loop.ts#L267-L286)。当输出触及长度上限，部分工具参数即使能解析也可能不完整。Remna 的 [Python 模型适配器](../apps/agent/ai/openai_compatible.py)拒绝明确的截断回复，阻止该批工具执行和结果入库。
 
 ## 3. 三层架构与调用链 · M8J.1–M8J.4
 
@@ -54,7 +54,7 @@ M8J 已完成本机后端接管。沿用 Electron 启动的单个 Python 子进�
 
 | 当前位置 | 迁往哪里 | 必须留下的边界 |
 | --- | --- | --- |
-| [provider.py](../apps/agent/backend/provider.py) 从备份模块取 JSON 校验，直接返回供应商消息字段 | 8J.1 在 `ai` 统一模型类型、解析与 HTTP 适配。通用 JSON 逻辑脱离业务依赖 | 保留重复键、无效数值、拒答和截断检查。原生凭据、地址授权、探测和独立语音业务留给相应服务 |
+| M8J 时模型请求依赖备份模块，循环直接读取供应商字段 | 8J.1 已迁入 [ai](../apps/agent/ai/types.py)，统一模型类型、严格 JSON 解析与 HTTP 适配。旧入口已移除 | 保留重复键、无效数值、拒答和截断检查。原生凭据、地址授权、探测和独立语音业务留给相应服务 |
 | [core.py](../apps/agent/backend/core.py) 同时处理技能判断、反馈、资料工具和循环，引用复习模块 | 8J.2 提取执行机制。把 [提示词](../apps/agent/backend/prompts.py)、反馈解析和 `SectionTools` 迁到学习层，使用统一消息 | 内核不得反向导入业务校验或按 `GRADE_ANSWER`、`GENERATE_CARDS` 分支 |
 | [tasks.py](../apps/agent/backend/tasks.py) 同时查 SQL、调用模型、切段、保存和发事件 | 8J.3 把入参解释和继续策略交给学习层，读写交给应用服务，状态与调度机制交给内核 | 任务适配器只处理受理、状态、取消和通知。禁止把旧的综合类原样移到新目录 |
 | [桌面任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 依赖受理、进度和终态 | 8J.4 用原有协议回放，无需客户端感知 Python 分层 | 保留主帧校验、任务 ID、能力握手、跳号对账和断线不重发 |
@@ -383,6 +383,8 @@ Python 存储层沿用 [schema.py](../apps/agent/backend/schema.py) 的顺序迁
 ### M8J.1–M8J.4 实施与 QA 交接
 
 #### 8J.1 模型适配层
+
+**已交付**　[独立测试](../apps/agent/test_ai.py)可仅用 `ai/` 与标准库回放模型通信。学习循环注入 `Complete`。适配器负责协议转换与请求级用量，业务继续判断权限、重试和提交。`supports_stream` 当前为假，11B 再接入流式响应。对照结果见[交付记录](delivery.md)。
 
 1. **固定对照。** 从 [Provider 测试](../apps/agent/test_provider.py)、[循环测试](../apps/agent/test_core.py)和[合成输入](../tests/fixtures/learning.json)采集单卡批改、制卡直接回复、两工具调用、去工具兼容请求、探测和转写轨迹。只比较合成数据，记录 HTTP 请求次数、消息顺序、取消与错误类别。
 2. **提取与接回。** 在 `ai` 定义统一请求与回复，提供 `complete`，让现有调用方使用同一个 OpenAI 兼容适配器。先保留同步等待完整回复的体验。为 `stream` 预留能力标记和最终结果契约，M8 不创建空实现。沿用端点校验、无重定向、超时、取消、大小和凭据保护。识别服务错误和是否截断，具体重试由上层决定。转写沿用现有独立入口，避免复制 HTTP 实现。

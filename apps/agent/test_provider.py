@@ -3,16 +3,16 @@ import base64
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
-from ai import ModelError, transport
-from backend import provider
+from ai import ModelError, Usage, transport
+from backend import core
 from backend.credentials import address
 from backend.errors import Failure
 from backend.inputs import new_id
 from backend.operations import CHUNK, MAX_AUDIO
 from backend.server import Backend
+from test_ai import Loopback
 
 
 class Native:
@@ -29,43 +29,18 @@ class Native:
         return {"key": "synthetic-test-only"}
 
 
-class ProviderTest(unittest.IsolatedAsyncioTestCase):
+class ProviderTest(Loopback):
     async def asyncSetUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.app = Backend(Path(folder.name))
         self.app.initialize({"version": 2})
         self.addCleanup(self.app.store.db.close)
-        self.requests = []
-        self.received = asyncio.Event()
-        self.release = asyncio.Event()
-        self.status = 200
+        await super().asyncSetUp()
         self.body = {"text": "  回答  "}
-        self.slow = False
-        server = await asyncio.start_server(self.receive, "127.0.0.1", 0)
-        self.addCleanup(server.close)
-        self.base = "http://127.0.0.1:%d/v1" % server.sockets[0].getsockname()[1]
         self.native = Native(self.base)
         self.app.operations.settings.channel = self.native
         self.addCleanup(self.app.operations.reset)
-
-    async def receive(self, reader, writer):
-        header = await reader.readuntil(b"\r\n\r\n")
-        length = next(int(h.split(b":")[1]) for h in header.splitlines()
-                      if h.lower().startswith(b"content-length:"))
-        self.requests.append((header, await reader.readexactly(length)))
-        self.received.set()
-        try:
-            if self.slow:
-                await self.release.wait()
-            data = json.dumps(self.body).encode()
-            writer.write((f"HTTP/1.1 {self.status} status\r\nLocation: /other\r\n"
-                          f"Content-Length: {len(data)}\r\n\r\n").encode() + data)
-            await writer.drain()
-        except OSError:
-            pass
-        finally:
-            writer.close()
 
     async def call(self, method, **params):
         return await self.app.dispatch(method, {"instanceId": self.app.instance, **params})
@@ -115,7 +90,7 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
                 release.set()
             self.assertEqual((await job)["total"], 1)
 
-    async def test_probe_and_truncated_messages(self):
+    async def test_probe(self):
         self.body = {"choices": [{"message": {"content": '{"ok":true}'}}]}
         result = await self.call("settings.probe", kind="text", requestId=new_id(),
                                  base=self.base, model="probe")
@@ -126,12 +101,31 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn(b"Bearer synthetic-test-only", header)
             self.assertNotIn(b"synthetic-test-only", body)
             self.assertEqual(json.loads(body)["model"], "probe")
-        for choice in ({"message": {"content": "{}"}, "finish_reason": "length"},
-                       {"message": {"tool_calls": [{}]}},
-                       {"message": {"function_call": {"name": "bad"}}}):
-            self.body = {"choices": [choice]}
-            with self.assertRaises(ModelError):
-                await provider.chat((self.base, "m", ""), {"messages": []})
+
+    async def test_compatibility_retry_counts_both_requests(self):
+        self.replies = [(422, {}), (200, {
+            "choices": [{"message": {"content": '{"cards":[]}'}}],
+            "usage": {"completion_tokens": 5},
+        })]
+        usage = []
+        client = await self.app.operations.settings.text_client("chat", usage_log=usage)
+        result = await core.run(core.GENERATE_CARDS, {}, client.complete, core.SectionTools({}, [], []))
+        self.assertEqual(result, [])
+        first, second = [json.loads(body) for _, body in self.requests]
+        self.assertEqual([tool["function"]["name"] for tool in first.pop("tools")],
+                         ["list_decks", "read_document", "search_cards"])
+        self.assertEqual(first, second)
+        self.assertEqual(usage, [None, Usage(output_tokens=5)])
+
+    async def test_serialized_history_limit_before_second_send(self):
+        self.body = {"choices": [{"message": {
+            "content": "📚" * 16000, "tool_calls": [
+                {"type": "function", "id": "a", "function": {"name": "list_decks", "arguments": "{}"}}
+            ]}}]}
+        client = await self.app.operations.settings.text_client("chat")
+        with self.assertRaises(ModelError):
+            await core.run(core.GENERATE_CARDS, {}, client.complete, core.SectionTools({}, [], []))
+        self.assertEqual(len(self.requests), 1)
 
     async def test_audio_and_privacy(self):
         data = b"x" * CHUNK + b"unique-audio"

@@ -17,6 +17,7 @@ MAX_REPLY = 4 * 1024 * 1024
 class Exchange:
     """One synchronous stdlib connection in a worker. Cancellation shuts down its socket."""
     def __init__(self):
+        self.sent = False
         self.cancelled = threading.Event()
         self.sock = None
 
@@ -52,6 +53,7 @@ class Exchange:
             if key:
                 headers["Authorization"] = "Bearer " + key
             conn.request("POST", target.path, body, headers)
+            self.sent = True
             with conn.getresponse() as reply:
                 if not 200 <= reply.status < 300:
                     raise ModelError(reply.status)
@@ -63,16 +65,14 @@ class Exchange:
             self.sock = None
             conn.close()
 
-
-async def request(url, key, content_type, body):
-    call = Exchange()
-    try:
-        return await asyncio.wait_for(asyncio.to_thread(call.post, url, key, content_type, body), TIMEOUT)
-    except (asyncio.TimeoutError, socket.timeout):
-        raise ModelError(reason="timeout") from None
-    except (OSError, http.client.HTTPException):
-        raise ModelError(reason="network") from None
-    except ValueError:
-        raise ModelError() from None
-    finally:
-        call.abort()
+    async def request(self, url, key, content_type, body):
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(self.post, url, key, content_type, body), TIMEOUT)
+        except (asyncio.TimeoutError, socket.timeout):
+            raise ModelError(reason="timeout") from None
+        except (OSError, http.client.HTTPException):
+            raise ModelError(reason="network") from None
+        except ValueError:
+            raise ModelError() from None
+        finally:
+            self.abort()

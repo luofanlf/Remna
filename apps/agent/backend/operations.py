@@ -5,7 +5,7 @@ from uuid import UUID
 
 from ai import ModelError
 
-from . import provider, speech
+from . import speech
 from .errors import Failure, check, require
 from .inputs import fields, integer
 
@@ -78,8 +78,10 @@ class Operations:
         check(request_id(p) not in self.uploads)
 
         async def perform(_):
-            endpoint = await self.settings.resolve("text", "probe", p)
-            return await provider.probe(endpoint)
+            client = await self.settings.text_client("probe", update=p)
+            structured, tools = await client.probe()
+            return " · ".join(["对话可用", "JSON 可用" if structured else "JSON 未验证",
+                              "工具可用" if tools else "工具未验证"])
 
         return await self.run(p, "text", perform)
 

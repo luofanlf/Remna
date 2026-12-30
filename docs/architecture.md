@@ -43,7 +43,7 @@ flowchart TB
 
 ## 2. 当前实现与目标分层
 
-### M8J 已交付的模块
+### M8J.1 当前模块
 
 | 代码入口 | Python 后端 | Electron 客户端 |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ flowchart TB
 | [调度](../apps/agent/backend/scheduler.py)、[复习](../apps/agent/backend/reviews.py) | 计算四档候选，持有预览，确认后原子写入，处理重复和过期 | 显示候选，提交用户选择 |
 | [资料](../apps/agent/backend/documents.py)、[草稿](../apps/agent/backend/drafts.py) | 解析、分段、哈希、去重、引用、续跑、审核和接受事务 | 选文件、粘贴、预览、编辑勾选和确认 |
 | [备份](../apps/agent/backend/backup.py)、[文件对话框](../apps/desktop/src/main/sidecar/backup.ts) | 快照、格式校验、替换事务、恢复前副本 | 选择读写目标，展示覆盖范围，取得确认 |
-| [模型](../apps/agent/backend/provider.py)、[共享 HTTP](../apps/agent/ai/transport.py)、[转写](../apps/agent/backend/speech.py)、[凭据通道](../apps/desktop/src/main/sidecar/credentials.ts) | 校验配置与地址、探测、HTTP、超时与取消 | 系统安全存储、录音、编辑转写、显示状态 |
+| [模型](../apps/agent/ai/openai_compatible.py)、[共享 HTTP](../apps/agent/ai/transport.py)、[转写](../apps/agent/backend/speech.py)、[凭据通道](../apps/desktop/src/main/sidecar/credentials.ts) | 校验配置与地址、探测、HTTP、超时与取消 | 系统安全存储、录音、编辑转写、显示状态 |
 | [任务](../apps/agent/backend/tasks.py)、[技能与循环](../apps/agent/backend/core.py) | 消息历史、工具、预算、授权、进度、取消和终态 | 发起与停止任务，展示已核实状态 |
 
 本机工具是受限的 Python 函数。未来如需接入外部工具，再单独评估 MCP 和授权边界。

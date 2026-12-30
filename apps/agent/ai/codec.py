@@ -11,10 +11,17 @@ def _unique(pairs):
     return obj
 
 
+def encode(value):
+    try:
+        return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError, RecursionError, OverflowError):
+        raise ModelError() from None
+
+
 def decode(value):
     try:
         data = json.loads(value, object_pairs_hook=_unique)
-        json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+        encode(data).encode()
         if isinstance(data, dict):
             return data
     except (TypeError, ValueError, RecursionError, OverflowError):

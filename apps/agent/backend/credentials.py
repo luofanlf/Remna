@@ -5,6 +5,9 @@ import re
 import socket
 from urllib.parse import urlsplit
 
+from ai import Model
+from ai.openai_compatible import OpenAICompatible
+
 from .errors import Failure, check, require
 from .inputs import fields, identifier, new_id, text
 
@@ -119,6 +122,10 @@ class Settings:
         params = self.parameters(record, p, "save")
         result = await self.channel.request(kind, "save", **params)
         return self.public(result)
+
+    async def text_client(self, purpose, *, update=None, version=None, usage_log=None):
+        base, name, key = await self.resolve("text", purpose, update, version)
+        return OpenAICompatible(base, Model(name), key, usage_log=usage_log)
 
     async def resolve(self, kind, purpose, update=None, version=None):
         record = await self.stored(kind)

@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from backend import core, provider
+from ai.openai_compatible import OpenAICompatible
+from backend import core
 from backend.backup import capture
 from backend.errors import Failure
 from backend.inputs import new_id
@@ -67,22 +68,22 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_grade_and_stale_feedback(self):
         before = capture(self.db)
-        with patch.object(provider, "chat", return_value=answer(SAMPLES["grade"]["replies"][1])) as chat:
+        with patch.object(OpenAICompatible, "complete", return_value=answer(SAMPLES["grade"]["replies"][1])) as chat:
             done = await self.wait(await self.start(self.grade))
             self.assertIsNone(done["feedback"]["suggestedRating"])
-            messages = chat.await_args.args[1]["messages"]
-            self.assertEqual(json.loads(messages[1]["content"]),
+            messages = chat.await_args.args[0].messages
+            self.assertEqual(json.loads(messages[1].content),
                              {"front": "RDB 保存什么？", "back": "快照", "response": "保存\n快照"})
             self.assertEqual(chat.await_count, 1)
         self.assertNotIn("feedback", str(self.events))
         self.assertNotIn("快照", str(self.events))
         self.assertEqual(capture(self.db), before)
 
-        async def edit(endpoint, payload):
+        async def edit(request):
             await self.call("card.edit", **self.card, deckId=self.deck, front="changed", back="other")
             return answer(SAMPLES["grade"]["replies"][0])
 
-        with patch.object(provider, "chat", edit):
+        with patch.object(OpenAICompatible, "complete", side_effect=edit):
             result = await self.wait(await self.start(self.grade))
         self.assertEqual(result["code"], "state")
         self.assertNotIn("feedback", result)
@@ -90,15 +91,15 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
     async def test_resume_from_zero_card_segment_and_no_automatic_accept(self):
         replies = [batch(tool("list_decks"), tool("read_document", "doc")),
                    answer({"cards": []}), answer(SAMPLES["generate"]["invalid"])]
-        with patch.object(provider, "chat", side_effect=replies) as chat:
+        with patch.object(OpenAICompatible, "complete", side_effect=replies) as chat:
             failed = await self.wait(await self.start(self.generate))
             self.assertEqual(failed["type"], "failed")
-            history = [call.args[1]["messages"] for call in chat.await_args_list]
+            history = [call.args[0].messages for call in chat.await_args_list]
             self.assertEqual(list(map(len, history)), [2, 5, 2])
-            self.assertEqual(json.loads(history[0][1]["content"])["preferred"], "目标")
+            self.assertEqual(json.loads(history[0][1].content)["preferred"], "目标")
             self.assertEqual(self.events[1]["completed"], 1)
         self.assertEqual(self.tasks.drafts.completed(self.key), 1)
-        with patch.object(provider, "chat", return_value=answer(SAMPLES["generate"]["replies"][0])) as chat:
+        with patch.object(OpenAICompatible, "complete", return_value=answer(SAMPLES["generate"]["replies"][0])) as chat:
             done = await self.wait(await self.start(self.generate))
             self.assertEqual(done["type"], "completed")
             self.assertEqual(chat.await_count, 1)
@@ -118,7 +119,7 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Failure):
                 await self.start(task)
         self.assertEqual(self.events, [])
-        with patch.object(provider, "chat", return_value=answer({"cards": []})):
+        with patch.object(OpenAICompatible, "complete", return_value=answer({"cards": []})):
             key = await self.start(self.generate)
             with self.assertRaises(Failure):
                 await self.call("task.start", taskId=key, **self.grade)
@@ -128,16 +129,16 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_replacement_cancellation_and_parallel_grading(self):
         entered = asyncio.Event()
-        async def stall(endpoint, payload):
+        async def stall(request):
             self.assertFalse(self.db.in_transaction)
-            if "tools" not in payload:
+            if not request.tools:
                 return answer(SAMPLES["grade"]["replies"][0])
             entered.set()
             try:
                 await asyncio.sleep(10)
             except asyncio.CancelledError:
                 return answer({"cards": []})  # A late result may never commit.
-        with patch.object(provider, "chat", stall):
+        with patch.object(OpenAICompatible, "complete", side_effect=stall):
             first = await self.start(self.generate)
             await asyncio.wait_for(entered.wait(), 1)
             parallel = await self.start(self.grade)
@@ -151,25 +152,25 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_restore_and_configuration_revoke_grants(self):
         await self.call("backup.export")
-        async def restore(endpoint, payload):
+        async def restore(request):
             await self.call("backup.restore", confirm=True)
             return answer({"cards": []})
-        with patch.object(provider, "chat", restore):
+        with patch.object(OpenAICompatible, "complete", side_effect=restore):
             result = await self.wait(await self.start(self.generate))
             self.assertEqual(result["type"], "cancelled")
-        async def changed(endpoint, payload):
+        async def changed(request):
             self.native.version = "other"
             return answer({"cards": []})
-        with patch.object(provider, "chat", changed):
+        with patch.object(OpenAICompatible, "complete", side_effect=changed):
             result = await self.wait(await self.start(self.generate))
             self.assertEqual(result["type"], "failed")
         self.assertEqual(self.tasks.drafts.completed(self.key), 0)
 
     async def test_skill_timeout_no_retry(self):
-        async def slow(endpoint, payload):
+        async def slow(request):
             await asyncio.sleep(10)
         skill = core.Skill(core.GRADE_ANSWER.prompt, 1, .025)
-        with patch.object(core, "GRADE_ANSWER", skill), patch.object(provider, "chat", side_effect=slow) as chat:
+        with patch.object(core, "GRADE_ANSWER", skill), patch.object(OpenAICompatible, "complete", side_effect=slow) as chat:
             result = await self.wait(await self.start(self.grade))
             self.assertEqual(result["code"], "model")
             self.assertEqual(chat.await_count, 1)
