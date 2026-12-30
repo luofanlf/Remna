@@ -116,7 +116,8 @@ class ModelTest(Loopback):
             self.body = {"choices": [{"message": {"tool_calls": [self.call]}}]}
             with self.assertRaises(ModelError):
                 await self.client.complete(self.request)
-        for body in (b'{', b'{"choices": [], "choices": [{"message":{"content":"ok"}}]}', b'\xff'):
+        for body in (b'{', b'{"choices": [], "choices": [{"message":{"content":"ok"}}]}', b'\xff',
+                     b'{"choices":[{"message":{"content":"\\ud83d"}}]}'):
             self.body = body
             with self.assertRaises(ModelError):
                 await self.client.complete(self.plain)
@@ -150,7 +151,7 @@ class ModelTest(Loopback):
 
 def frame(delta, reason=None):
     item = {"choices": [{"index": 0, "delta": delta, "finish_reason": reason}]}
-    return b"data: " + json.dumps(item, ensure_ascii=False).encode() + b"\r\n\r\n"
+    return b"data: " + json.dumps(item, ensure_ascii=False).encode(errors="backslashreplace") + b"\r\n\r\n"
 
 
 END = b"data: [DONE]\n\n"
@@ -208,6 +209,41 @@ class StreamTest(Loopback):
             "答📚案", stop_reason="stop", usage=Usage(total_tokens=9)))])
         self.assertEqual(self.log, [Usage(total_tokens=9)])
         self.assertEqual(len(self.requests), 1)
+
+    async def test_split_emoji_in_feedback_and_interleaved_tool_calls(self):
+        def start(index):
+            return {"index": index, "id": str(index), "type": "function",
+                    "function": {"name": "ping", "arguments": '{"x":"\ud83d'}}
+
+        self.blocks = [
+            frame({"content": "回答\ud83d", "tool_calls": [start(0), start(1)]}),
+            frame({"content": "", "tool_calls": [{"index": 1, "function": {"arguments": '\udcda"}'}}]}),
+            frame({"content": "\ude00好", "tool_calls": [
+                {"index": 0, "function": {"arguments": '\ude80"}'}}]}, "tool_calls"), END]
+        result = await self.client.complete(self.request)
+        self.assertEqual(result.content, "回答😀好")
+        self.assertEqual(result.tool_calls, (ToolCall("0", "ping", {"x": "🚀"}),
+                                             ToolCall("1", "ping", {"x": "📚"})))
+        self.assertEqual(self.events, [TextDelta("回答"), ToolCallDelta(0, '{"x":"'), ToolCallDelta(1, '{"x":"'),
+                                       ToolCallDelta(1, '📚"}'), TextDelta("😀好"), ToolCallDelta(0, '🚀"}')])
+        self.assertEqual(len(self.requests), 1)
+
+    async def test_invalid_surrogates_never_finish_or_cross_channels(self):
+        call = {"index": 0, "id": "a", "type": "function", "function": {"name": "ping", "arguments": "{}"}}
+        cases = [
+            [frame({"content": "x\ud83d"}, "stop")],
+            [frame({"content": "\ude00"}, "stop")],
+            [frame({"content": "\ud83d"}), frame({"content": "x\ude00"}, "stop")],
+            [frame({"content": "ok", "other": "\ud83d"}, "stop")],
+            [frame({"tool_calls": [dict(call, function={"name": "ping", "arguments": "{}\ud83d"})]}, "tool_calls")],
+            [frame({"content": "\ud83d"}), frame({"tool_calls": [
+                dict(call, function={"name": "ping", "arguments": '{"x":"\ude00"}'})]}, "tool_calls")],
+        ]
+        for blocks in cases:
+            self.blocks = blocks + [END]
+            with self.assertRaises(ModelError):
+                await self.client.complete(self.request)
+        self.assertEqual(len(self.requests), len(cases))
 
     async def test_interleaved_arguments(self):
         def part(index, text):

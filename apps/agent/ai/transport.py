@@ -129,7 +129,7 @@ class Exchange:
                     data.clear()
                     if payload.strip() == "[DONE]":
                         return
-                    await on_event(decode(payload))
+                    await on_event(payload)
             line.extend(chunk[start:])
             if start < len(chunk):
                 cr = False

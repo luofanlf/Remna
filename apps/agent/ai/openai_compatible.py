@@ -63,10 +63,42 @@ class _Stream:
         self.content = []
         self.calls = {}
         self.sizes = {}
+        self.pending = {}
         self.reason = None
         self.usage = None
 
-    async def feed(self, item):
+    def _join_fragment(self, obj, field, channel):
+        text = obj.get(field)
+        if not isinstance(text, str) or not text:
+            return
+        # Some servers slice JS strings between the two UTF-16 units of a character.
+        # Only hold a trailing high surrogate. All other fields remain strict UTF-8.
+        high = self.pending.pop(channel, None)
+        if high is not None:
+            if not 0xDC00 <= ord(text[0]) <= 0xDFFF:
+                raise ModelError()
+            text = (high + text[0]).encode("utf-16-le", "surrogatepass").decode("utf-16-le") + text[1:]
+        if 0xD800 <= ord(text[-1]) <= 0xDBFF:
+            self.pending[channel] = text[-1]
+            text = text[:-1]
+        obj[field] = text
+
+    def _join_fragments(self, item):
+        choices = item.get("choices")
+        if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+            return
+        delta = choices[0].get("delta")
+        if not isinstance(delta, dict):
+            return
+        self._join_fragment(delta, "content", None)
+        calls = delta.get("tool_calls")
+        if isinstance(calls, list):
+            for part in calls:
+                if isinstance(part, dict) and type(part.get("index")) is int and isinstance(part.get("function"), dict):
+                    self._join_fragment(part["function"], "arguments", part["index"])
+
+    async def feed(self, payload):
+        item = decode(payload, normalize=self._join_fragments)
         if "error" in item:
             raise ModelError()
         self.usage = _usage(item.get("usage")) or self.usage
@@ -126,7 +158,7 @@ class _Stream:
                 await self.emit(ToolCallDelta(index, args))
 
     def finish(self):
-        if (self.reason != ("tool_calls" if self.calls else "stop")
+        if (self.pending or self.reason != ("tool_calls" if self.calls else "stop")
                 or set(self.calls) != set(range(len(self.calls)))):
             raise ModelError()
         calls = [self.calls[i] for i in range(len(self.calls))]

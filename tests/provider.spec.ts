@@ -71,7 +71,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
       }
       const cards = [{
         category: 'Redis', front: second ? 'AOF 记录什么' : '快照类型',
-        quote: second ? '写命令' : '快照', back: second ? '写命令' : '快照'
+        quote: second ? '写命令' : '快照', back: second ? '写命令' : '快照📚示例'
       }]
       if (second) {
         res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ cards }) } }] }))
@@ -80,8 +80,10 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
       if (!payload.stream) return res.writeHead(400).end()
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       const args = JSON.stringify({ cards })
+      const split = args.indexOf('📚') + 1
       res.write(event({ tool_calls: [{ index: 0, id: '3', type: 'function',
-        function: { name: 'save_drafts', arguments: args.slice(0, -1) } }] }))
+        function: { name: 'save_drafts', arguments: args.slice(0, split) } }] }))
+      res.write(event({ tool_calls: [{ index: 0, function: { arguments: args.slice(split, -1) } }] }))
       await new Promise<void>(resolve => { resumeCards = resolve; res.once('close', resolve) })
       res.end(event({ tool_calls: [{ index: 0, function: { arguments: '}' } }] }, 'tool_calls') + end)
       return
@@ -92,10 +94,12 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
       if (['慢响应', '失败示例', '快照'].includes(input.response)) {
         if (!payload.stream) return res.writeHead(400).end()
         res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
-        res.write(event({ reasoning_content: '不可见的推理', content: '{"verdict":"correct","feedback":"含义' }))
+        const feedback = '{"verdict":"correct","feedback":"含义😀一致","suggestedRating":"good","covered":["快照"],"missing":['
+        const split = feedback.indexOf('😀') + 1
+        res.write(event({ reasoning_content: '不可见的推理', content: feedback.slice(0, split) }))
         await new Promise<void>(resolve => { resumeGrade = resolve; res.once('close', resolve) })
         if (res.destroyed) return
-        res.write(event({ content: '一致","suggestedRating":"good","covered":["快照"],"missing":[' }))
+        res.write(event({ content: feedback.slice(split) }))
         await new Promise<void>(resolve => { resumeGrade = resolve; res.once('close', resolve) })
         res.end(event({ content: input.response === '失败示例' ? '}' : '],"errors":[]}' }, 'stop') + end)
         return
@@ -229,6 +233,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
             await expect(live.getByText('含义', { exact: true })).toBeVisible()
             await expect(live).not.toContainText(/correct|不可见的推理|suggestedRating/)
             resumeGrade!()
+            await expect(live).toContainText('含义😀一致')
             await expect(live).toContainText('已答对　快照')
             await expect(page.getByText(/AI 建议/)).toHaveCount(0)
             await expect(page.locator('.ratings')).toHaveCount(0)
@@ -263,6 +268,8 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           resumeGrade!()
           await expect(live).toHaveCount(0)
           await expect(page.getByText('AI 建议 · 良好')).toBeVisible()
+          await expect(page.getByText('含义😀一致', { exact: true })).toBeVisible()
+          expect(requests.filter(item => item.response === '快照')).toHaveLength(1)
           if (binary && process.platform === 'darwin') {
             const child = spawnSync('/usr/bin/pgrep', ['-P', String(app.process().pid), '-x', 'remna-agent'],
               { encoding: 'utf8' })
@@ -298,6 +305,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await expect.poll(() => secondSections).toBe(1)
           await expect(page.getByText(/已完成 1 段/)).toBeVisible()
           const firstBack = page.getByRole('textbox', { name: '背面' }).first()
+          await expect(firstBack).toHaveValue('快照📚示例')
           await firstBack.fill('编辑后的答案')
           await button('停止生成').click()
           await expect(button('继续生成')).toBeVisible()

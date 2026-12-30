@@ -18,11 +18,13 @@ def encode(value):
         raise ModelError() from None
 
 
-def decode(value):
+def decode(value, *, normalize=None):
     try:
         data = json.loads(value, object_pairs_hook=_unique)
-        encode(data).encode()
         if isinstance(data, dict):
+            if normalize is not None:
+                normalize(data)
+            encode(data).encode()
             return data
     except (TypeError, ValueError, RecursionError, OverflowError):
         pass
