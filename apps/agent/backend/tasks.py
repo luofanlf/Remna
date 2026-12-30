@@ -4,6 +4,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from uuid import UUID
 
+from ai import ModelError
+
 from . import core, provider
 from .documents import source
 from .errors import Failure, check, require
@@ -149,7 +151,7 @@ class Tasks:
             self.finish(task, "cancelled")
         except asyncio.TimeoutError:
             self.finish(task, "failed", code="model", reason="timeout")
-        except provider.ModelError as exc:
+        except ModelError as exc:
             detail = {"httpStatus": exc.status} if exc.status else {}
             self.finish(task, "failed", code="model", reason=exc.reason, **detail)
         except Failure as exc:

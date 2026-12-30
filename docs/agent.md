@@ -8,7 +8,7 @@
 
 1. [Electron 任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 将桌面任务转成一次 `task.start`。模型消息和工具参数不经过这个适配器。
 2. [Python 任务服务](../apps/agent/backend/tasks.py) 固定目标分类、原文与卡库正面快照，从第一个未完成段开始。批改分支只读指定版本的正背面。
-3. [Agent 循环与工具](../apps/agent/backend/core.py) 为每段建立独立消息历史，先检查整批工具，再按模型返回顺序追加结果并用 ID 配对。两条入口共用[提示词](../apps/agent/backend/prompts.py)。请求由 [HTTP 适配器](../apps/agent/backend/provider.py) 发出。
+3. [Agent 循环与工具](../apps/agent/backend/core.py) 为每段建立独立消息历史，先检查整批工具，再按模型返回顺序追加结果并用 ID 配对。两条入口共用[提示词](../apps/agent/backend/prompts.py)。请求由 [共享 HTTP 传输层](../apps/agent/ai/transport.py) 发出。
 4. [草稿服务](../apps/agent/backend/drafts.py) 检查当前位置、引文和字段，事务提交后才发布进度。用户确认入库和正式评级有单独的接口。
 5. 终态通知只含标识、阶段和必要的错误类别。桌面再通过 `task.status` 取批改反馈。丢失连接后以完成段和待审草稿对账，禁止自动重发模型请求。
 

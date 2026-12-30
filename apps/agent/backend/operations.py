@@ -3,7 +3,9 @@ import asyncio
 import base64
 from uuid import UUID
 
-from . import provider
+from ai import ModelError
+
+from . import provider, speech
 from .errors import Failure, check, require
 from .inputs import fields, integer
 
@@ -61,6 +63,10 @@ class Operations:
         self.active[key] = (kind, asyncio.current_task())
         try:
             return await operation(key)
+        except ModelError as exc:
+            if exc.reason == "timeout":
+                raise Failure(-32012, "Model timeout") from None
+            raise Failure(-32011, "Model request failed") from None
         except asyncio.CancelledError:
             raise Failure(-32013, "Cancelled") from None
         finally:
@@ -118,7 +124,7 @@ class Operations:
             try:
                 require(len(audio) == upload["total"])
                 endpoint = await self.settings.resolve("speech", "transcribe", version=upload["version"])
-                return await provider.transcribe(endpoint, audio)
+                return await speech.transcribe(endpoint, audio)
             finally:
                 audio.clear()
 

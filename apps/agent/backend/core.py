@@ -1,9 +1,11 @@
 """One history per call. Only a skill can grant tools; model replies cannot add them."""
 from dataclasses import dataclass
 
+from ai import ModelError
+from ai.codec import decode
+
 from .errors import require
 from .inputs import fields, size, text
-from .provider import ModelError, decode
 from .prompts import GRADE, GENERATE
 from .reviews import compact, grading
 

@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from ai import ModelError, transport
 from backend import provider
 from backend.credentials import address
 from backend.errors import Failure
@@ -129,7 +130,7 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
                        {"message": {"tool_calls": [{}]}},
                        {"message": {"function_call": {"name": "bad"}}}):
             self.body = {"choices": [choice]}
-            with self.assertRaises(provider.ModelError):
+            with self.assertRaises(ModelError):
                 await provider.chat((self.base, "m", ""), {"messages": []})
 
     async def test_audio_and_privacy(self):
@@ -176,11 +177,12 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_redirect_refused_and_reply_limit(self):
         self.status = 302
-        with self.assertRaises(provider.ModelError):
+        with self.assertRaises(Failure) as rejected:
             await self.call("speech.transcribe", requestId=await self.upload())
+        self.assertEqual(rejected.exception.code, -32011)
         self.assertEqual(len(self.requests), 1)
         self.status = 200
-        with patch.object(provider, "MAX_REPLY", 8), self.assertRaises(provider.ModelError):
+        with patch.object(transport, "MAX_REPLY", 8), self.assertRaises(Failure):
             await self.call("speech.transcribe", requestId=await self.upload())
 
     async def test_timeout_cancel_and_offline_access(self):
@@ -194,7 +196,7 @@ class ProviderTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Failure) as cancelled:
                 await asyncio.wait_for(job, 1)
             self.assertEqual(cancelled.exception.code, -32013)
-            with patch.object(provider, "TIMEOUT", 0.1), self.assertRaises(Failure) as timed:
+            with patch.object(transport, "TIMEOUT", 0.1), self.assertRaises(Failure) as timed:
                 await self.call("speech.transcribe", requestId=await self.upload())
             self.assertEqual(timed.exception.code, -32012)
         finally:

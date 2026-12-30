@@ -2,9 +2,9 @@ import json
 import unittest
 from unittest.mock import AsyncMock, Mock
 
+from ai import ModelError
 from backend import core
 from backend.errors import Failure
-from backend.provider import ModelError
 from backend.reviews import compact
 from test_storage import FIXTURES
 
@@ -91,14 +91,14 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         for replies in ([ModelError(401)], [ModelError()], [ModelError(400), batch(tool("read_document"))],
                         [batch(tool("list_decks")), ModelError(400)], [answer({})], [{"content": "broken"}]):
             model = AsyncMock(side_effect=replies)
-            with self.assertRaises(Failure):
+            with self.assertRaises((Failure, ModelError)):
                 await core.run(core.GENERATE_CARDS, self.data, model, self.tools())
             self.assertEqual(model.await_count, len(replies))
 
     async def test_grade_one_shot_and_no_tools(self):
         for reply in (batch(tool("list_decks")), ModelError(400), answer(SAMPLES["grade"]["invalid"])):
             model = AsyncMock(side_effect=[reply])
-            with self.assertRaises(Failure):
+            with self.assertRaises((Failure, ModelError)):
                 await core.run(core.GRADE_ANSWER, {}, model)
             self.assertEqual(model.await_count, 1)
             self.assertNotIn("tools", model.await_args.args[0])
