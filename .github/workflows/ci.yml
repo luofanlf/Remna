@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remna-ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Remna checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      REMNA_BACKGROUND: '1'
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: apps/agent/requirements-pdf.txt
+
+      - name: Install locked dependencies
+        env:
+          # Tests mock Electron. The Vite build only needs its package metadata.
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          pnpm install --frozen-lockfile
+          python3 -m pip install --target apps/agent/dist/pdf -r apps/agent/requirements-pdf.txt
+
+      - name: TypeScript type check
+        run: pnpm typecheck
+
+      - name: Python backend, SQLite migrations and offline model tests
+        run: pnpm test:backend
+
+      - name: Desktop unit and sidecar integration tests
+        env:
+          REMNA_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: pnpm test
+
+      - name: Build desktop bundles
+        run: pnpm build
