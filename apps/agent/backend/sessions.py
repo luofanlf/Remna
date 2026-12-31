@@ -72,9 +72,13 @@ class SessionHistory:
         for row in rows:
             yield _entry(row)
 
-    def commit(self, previous, head, entry=None, receipt=None):
+    def commit(self, previous, head, entry=None, receipt=None, *, effect=None, create=False):
         key = previous.id
         with transaction(self.db):
+            if create:
+                self.db.execute("""INSERT INTO learning_sessions
+                    (id,purpose,service,workspace,revision,status)
+                    VALUES (:id,:purpose,:service,:workspace,:revision,:status)""", asdict(previous))
             if self.head(key) != previous:
                 raise Conflict()
             if head is None:
@@ -100,3 +104,5 @@ class SessionHistory:
                                               (receipt.result_seq, key, receipt.id, receipt.signature))
                     if updated.rowcount != 1:
                         raise Conflict()
+            if effect:
+                effect(head, entry)

@@ -5,16 +5,16 @@ import { TaskError } from '../task-error'
 
 const ids = { instanceId: z.string().min(1), taskId: z.uuid() }
 const accepted = z.strictObject({ ...ids, accepted: z.literal(true) })
-const identity = { ...ids, seq: z.int().positive(), kind: z.enum(['answer.grade', 'cards.generate']) }
+const identity = { ...ids, seq: z.int().positive(), kind: z.enum(['answer.grade', 'cards.generate', 'interview']) }
 const started = z.strictObject({ ...identity, type: z.literal('started') })
 const progress = z.strictObject({
-  ...identity, type: z.literal('progress'), kind: z.literal('cards.generate'),
+  ...identity, type: z.literal('progress'), kind: z.enum(['cards.generate', 'interview']),
   completed: z.int().nonnegative(), total: z.int().positive()
 }).refine(value => value.completed <= value.total)
 const cancelled = z.strictObject({ ...identity, type: z.literal('cancelled') })
 const failed = z.strictObject({
   ...identity, type: z.literal('failed'), code: z.enum(['model', 'state', 'internal']),
-  reason: z.enum(['invalid', 'network', 'timeout', 'http']).optional(),
+  reason: z.enum(['invalid', 'network', 'timeout', 'http', 'budget']).optional(),
   httpStatus: z.int().min(100).max(599).optional()
 })
 const completed = z.strictObject({ ...identity, type: z.literal('completed') })
@@ -24,7 +24,7 @@ const preview = z.strictObject({
 })
 const notification = z.union([started, progress, preview, cancelled, failed, completed])
 const status = z.union([started, progress, cancelled, failed,
-  completed.extend({ kind: z.literal('cards.generate') }),
+  completed.extend({ kind: z.enum(['cards.generate', 'interview']) }),
   completed.extend({ kind: z.literal('answer.grade'), feedback: feedbackSchema.strict() })
 ])
 type Event = z.infer<typeof notification>
@@ -38,6 +38,7 @@ const messages = {
 function failure(state: z.infer<typeof failed>) {
   if (state.code === 'model') {
     if (state.reason === 'http' && state.httpStatus) return '模型服务返回 HTTP ' + state.httpStatus
+    if (state.reason === 'budget') return '材料超出模型可用范围，请缩小选点或项目范围后重试'
     if (state.reason === 'invalid') return '模型响应格式异常，请重试'
     if (state.reason === 'network') return '无法连接模型服务'
     if (state.reason === 'timeout') return '服务响应超时'

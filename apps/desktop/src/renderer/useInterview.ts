@@ -1,0 +1,210 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Interview, InterviewCommand, InterviewQuery } from '../shared/interview'
+import { refresh, useView } from './store'
+
+type Local<T> = T extends unknown ? Omit<T, 'operationId' | 'sessionId' | 'expectedRevision'> : never
+type Command = Local<InterviewCommand>
+type Request = { action: 'next' | 'review' } |
+  { action: 'cards'; reportId: string; reportVersion: number; pointIds: string[] }
+type Pending = Request['action'] | 'saving' | 'loading'
+
+function failure(error: unknown) {
+  return String(error).split('Error: ').pop() || '未完成操作，请刷新记录'
+}
+
+// Only local, explicit commands can lead to a model call. Reads after interruption
+// reconcile with the stored session without ever repeating a write or a request.
+export function useInterview(release: () => Promise<void>) {
+  const backend = useView(state => state.backend)
+  const [session, setSession] = useState<Interview>()
+  const [pending, setPending] = useState<Pending>()
+  const [progress, setProgress] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [recover, setRecover] = useState<InterviewQuery>()
+  const [started, setStarted] = useState(false)
+  const active = useRef<string | null>(null)
+  const sequence = useRef(0)
+  const locked = useRef(false)
+  const current = useRef<InterviewQuery | undefined>(undefined)
+
+  useEffect(() => {
+    if (backend === 'ready') {
+      if (current.current) void open(current.current)
+    } else {
+      setSession(old => old && { ...old, paused: old.phase !== 'ended', grantId: null })
+      setStarted(false)
+      setPending(undefined)
+      locked.current = false
+    }
+    return () => {
+      ++sequence.current
+      if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
+      active.current = null
+      locked.current = false
+    }
+  }, [backend])
+
+  function reset() {
+    setError('')
+    setNotice('')
+    setProgress('')
+    setRecover(undefined)
+  }
+
+  async function perform(query: InterviewQuery, options: {
+    command?: Command
+    askNext?: boolean
+    request?: Request
+  } = {}) {
+    if (locked.current || backend !== 'ready') return
+    const { command, askNext, request } = options
+    const { sessionId } = query
+    const token = ++sequence.current
+    const valid = () => token === sequence.current
+    locked.current = true
+    current.current = query
+    reset()
+    setPending(command ? 'saving' : request?.action ?? 'loading')
+
+    async function read(target: InterviewQuery = query) {
+      const snapshot = await window.remna.interview(target)
+      if (!valid()) return
+      current.current = { ...target, ...(snapshot.batch && { batchId: snapshot.batch.id }) }
+      setSession(snapshot)
+      return snapshot
+    }
+
+    try {
+      let snapshot = session
+      if (command) {
+        const receipt = await window.remna.interviewCommand({
+          ...command, sessionId, expectedRevision: session?.revision ?? 0, operationId: crypto.randomUUID()
+        })
+        if (command.action === 'accept') await refresh().catch(() => {
+          if (valid()) setError('已入库，请重新打开卡库以刷新列表')
+        })
+        if (!valid()) return
+        if (['pause', 'end', 'delete'].includes(command.action)) await release()
+        if (!valid()) return
+        if (command.action === 'delete') {
+          current.current = undefined
+          setSession(undefined)
+          setNotice('已删除本机面试记录，已入库的卡片仍然保留。')
+          return true
+        }
+        snapshot = await read()
+        if (!snapshot || snapshot.revision !== receipt.revision) return
+        if (command.action === 'accept') setNotice('已入库 ' + command.items.length + ' 张，可在今日复习中查看。')
+        if (command.action === 'edit') setNotice('修改已保存，重复提示已更新。')
+      } else if (!request) {
+        return !!await read()
+      }
+      const next = askNext && snapshot?.phase === 'next'
+      if (!next && !request) return true
+      if (snapshot?.grantId) {
+        const taskId = crypto.randomUUID()
+        active.current = taskId
+        const action = request ?? { action: 'next' } as const
+        setPending(action.action)
+        const result = await window.remna.runTask({
+          ...action, method: 'interview', taskId, sessionId, version: 1,
+          expectedRevision: snapshot.revision, grantId: snapshot.grantId
+        }, update => {
+          if (!valid() || update.taskId !== active.current || update.method !== 'interview') return
+          if (update.type === 'started') setStarted(true)
+          if (update.type === 'progress') setProgress(update.completed + ' / ' + update.total)
+        })
+        if (!valid()) return
+        await read({ sessionId })
+        if (!valid()) return
+        if (result.type === 'failed') setError(result.message)
+        else if (result.type === 'cancelled') setNotice('已停止，请核对已保存的进度。')
+        else return true
+      } else {
+        setError('授权已失效，请核对本机记录并重新选择项目。')
+      }
+    } catch (err) {
+      if (!valid()) return
+      setError(command?.action === 'resume'
+        ? '恢复失败，请重新选择原来的项目文件夹，并核对模型设置。'
+        : failure(err))
+      try {
+        await read()
+      } catch {
+        if (valid()) setRecover(query)
+      }
+    } finally {
+      if (valid()) {
+        active.current = null
+        setPending(undefined)
+        setStarted(false)
+        locked.current = false
+      }
+    }
+  }
+
+  function cancel() {
+    const taskId = active.current
+    if (taskId) void window.remna.cancelTask(taskId).catch(() => {
+      if (active.current === taskId) setError('停止失败，请核对最新进度')
+    })
+  }
+
+  async function pause() {
+    if (!active.current) return command({ action: 'pause' })
+    // While a tool or model is running its revision may already be ahead of
+    // our snapshot. Release the exact workspace to revoke and cancel at once.
+    const token = ++sequence.current
+    setPending('saving')
+    setStarted(false)
+    try {
+      await release()
+    } catch {
+      cancel()
+      if (token === sequence.current) setError('暂停未确认，请核对进度或关闭窗口。')
+    } finally {
+      if (token === sequence.current) {
+        active.current = null
+        locked.current = false
+        if (current.current) await open(current.current)
+      }
+    }
+  }
+
+  async function leave() {
+    if (locked.current) return
+    const token = ++sequence.current
+    locked.current = true
+    try {
+      await release()
+    } catch {
+      if (sequence.current === token) setError('解除关联失败，请关闭窗口后重试。')
+      return
+    } finally {
+      if (sequence.current === token) locked.current = false
+    }
+    if (sequence.current !== token) return
+    current.current = undefined
+    setSession(undefined)
+    reset()
+    return true
+  }
+
+  function open(query: InterviewQuery) {
+    return perform(query)
+  }
+
+  function command(value: Command, askNext = false) {
+    const sessionId = session?.sessionId ?? crypto.randomUUID()
+    const batchId = session?.batch?.id
+    return perform({ sessionId, ...(batchId && { batchId }) }, { command: value, askNext })
+  }
+
+  function run(request: Request) {
+    if (session) return perform({ sessionId: session.sessionId }, { request })
+  }
+
+  return { session, pending, started, progress, error, notice, recover, open, command, run, cancel, leave, pause }
+}
+export type InterviewController = ReturnType<typeof useInterview>

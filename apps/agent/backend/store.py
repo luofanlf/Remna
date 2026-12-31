@@ -13,8 +13,9 @@ from .schema import MIGRATIONS
 
 TABLES = ("decks", "cards", "memory_states", "review_logs", "practice_logs",
           "documents", "completed_sections", "drafts")
-LOCAL_TABLES = ("learning_sessions", "session_messages", "session_receipts")
-TABLE_COUNTS = (0, 2, 4, 5, 5, 6, 8, 11)
+LOCAL_TABLES = ("learning_sessions", "session_messages", "session_receipts",
+                "interviews", "interview_reports", "interview_batches", "interview_drafts")
+TABLE_COUNTS = (0, 2, 4, 5, 5, 6, 8, 11, 15)
 
 
 @contextmanager

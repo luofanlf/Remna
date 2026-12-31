@@ -1,5 +1,7 @@
 """Map v2 requests to jobs. Ephemeral previews never affect committed progress."""
 import asyncio
+from hashlib import sha256
+import json
 from collections import OrderedDict
 from dataclasses import dataclass
 from uuid import UUID
@@ -45,12 +47,17 @@ class Tasks:
         self.finished = OrderedDict()
         self.latest = {}
         self.workers = set()
+        self.session_directions = None
+        self._interview_requests = {}
 
     def methods(self):
         return {"task.start": self.start, "task.status": self.status, "task.cancel": self.cancel,
                 "task.steering": self.steering, "task.steer": self.steer}
 
     def _directions(self, p):
+        if "sessionId" in p:
+            check(self.session_directions)
+            return self.session_directions(uuid_value(p["sessionId"]), uuid_value(p["grantId"]))
         key = task_id(p)
         document = document_id(p["documentId"])
         task = next((item for item in self.active.values() if item.key == key), None)
@@ -63,11 +70,12 @@ class Tasks:
                     nextSection=state.next_step)
 
     def steering(self, p):
-        fields(p, "taskId documentId")
+        fields(p, "sessionId grantId" if "sessionId" in p else "taskId documentId")
         return self._snapshot(self._directions(p).state)
 
     def steer(self, p):
-        fields(p, "taskId documentId operationId expectedRevision instruction")
+        target = "sessionId grantId" if "sessionId" in p else "taskId documentId"
+        fields(p, target + " operationId expectedRevision instruction")
         operation = uuid_value(p["operationId"])
         expected = integer(p["expectedRevision"])
         value = p["instruction"]
@@ -82,6 +90,9 @@ class Tasks:
         event = dict(instanceId=self.instance, taskId=task.key, kind=task.kind,
                      seq=task.seq, type=phase, **data)
         self.latest[task.key] = event
+        self._notify(event)
+
+    def _notify(self, event):
         # The start acknowledgement is written before the first notification.
         public = {k: v for k, v in event.items() if k != "feedback"}
         asyncio.get_running_loop().call_soon(self.notify, public)
@@ -92,11 +103,14 @@ class Tasks:
         del self.active[task.job.scope]
         if task.job.steering is not None:
             task.job.steering.close()
+        if task.job.on_finish:
+            task.job.on_finish(phase)
         self.event(task, phase, **data)
         self.finished[task.key] = None
         if len(self.finished) > 64:
             oldest, _ = self.finished.popitem(last=False)
             self.latest.pop(oldest, None)
+            self._interview_requests.pop(oldest, None)
 
     def status(self, p):
         fields(p, "taskId")
@@ -122,6 +136,7 @@ class Tasks:
 
     def reset(self):
         self.latest.clear()
+        self._interview_requests.clear()
         self.finished.clear()
         # Keep terminal receipts for the work revoked by this restore.
         self.cancel_all()
@@ -134,12 +149,22 @@ class Tasks:
         kind = p.get("kind")
         require(isinstance(kind, str) and kind in self.learning.actions and "taskId" in p)
         key = task_id(p)
+        if kind == "interview":
+            signature = sha256(json.dumps(p, sort_keys=True).encode()).digest()
+            if key in self._interview_requests:
+                check(signature == self._interview_requests[key])
+                # A reattached listener needs a notification to query task.status.
+                # Reuse the original sequence number, including for a terminal event.
+                self._notify(self.latest[key])
+                return dict(instanceId=self.instance, taskId=key, accepted=True)
         check(key not in self.latest and len(self.workers) < 8)
         if "preview" in p:
             require(kind == "answer.grade" and p["preview"] is True)
         options = {k: v for k, v in p.items() if k not in ("kind", "taskId", "preview")}
         job = self.learning.prompt(key, kind, options)
         task = Task(key, kind, job, previews="preview" in p)
+        if kind == "interview":
+            self._interview_requests[key] = signature
         if job.scope in self.active:
             self.revoke(self.active[job.scope])
         self.active[job.scope] = task
@@ -172,7 +197,7 @@ class Tasks:
             self.finish(task, "failed", code="model", reason="timeout")
         except ModelError as exc:
             detail = {"httpStatus": exc.status} if exc.status else {}
-            reason = exc.reason if exc.reason in ("http", "timeout", "network") else "invalid"
+            reason = exc.reason if exc.reason in ("http", "timeout", "network", "budget") else "invalid"
             self.finish(task, "failed", code="model", reason=reason, **detail)
         except Failure as exc:
             detail = {-32602: "invalid", -32012: "timeout"}.get(exc.code)

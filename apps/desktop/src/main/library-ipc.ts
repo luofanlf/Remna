@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
+import { evidenceRequest, interviewCitation, interviewCommand, interviewEvidence, interviewGet,
+  interviewList, interviewReceipt, interviewSnapshot, interviewSummary } from '../shared/interview'
 import { reference } from '../shared/library'
 import { steeringCommand, steeringState, steeringTarget, taskSchema } from '../shared/tasks'
 import { TaskError } from './task-error'
@@ -19,6 +21,7 @@ function description(channel: string, error: unknown) {
   if (error instanceof BackendRpcError) {
     if (error.code === -32004) {
       if (channel === 'configure' || channel === 'probe') return '更换地址后请重新输入密钥，或清除原密钥'
+      if (channel.startsWith('interview:')) return '面试或分类已变化，请核对项目、模型服务和最新记录'
       if (channel === 'preview') return expired
       if (channel === 'answer') return conflict
     }
@@ -37,6 +40,7 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   const tasks = new Map<string, Backend>()
   const operations = new Map<string, Backend>()
   let busy = false
+  let writingInterview = false
   let generation = 0
   let selecting = false
   let workspace: { client: Backend; id: string } | undefined
@@ -70,6 +74,31 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
       documentId.optional().parse(expectedId))
   })
 
+  handle('interview:list', async (client, offset) => z.array(interviewSummary).parse(
+    await client.request('interview.list', interviewList.parse({ offset, limit: 20 }))))
+  handle('interview:get', async (client, raw) => {
+    const query = interviewGet.parse(raw)
+    const result = interviewSnapshot.parse(await client.request('interview.get', query))
+    if (query.sessionId !== result.sessionId || (query.batchId && result.batch?.id !== query.batchId) ||
+        (query.reportId && result.report?.reportId !== query.reportId)) throw new TaskError('面试记录不匹配')
+    return result
+  })
+  handle('interview:command', async (client, raw) => {
+    const command = interviewCommand.parse(raw)
+    if (busy || selecting || writingInterview) throw new TaskError('请等待当前操作完成')
+    if ('workspaceId' in command && (workspace?.client !== client || workspace.id !== command.workspaceId)) {
+      throw new TaskError('请重新选择项目文件夹')
+    }
+    writingInterview = true
+    try {
+      return interviewReceipt.parse(await client.request('interview.command', command, 15_000))
+    } finally { writingInterview = false }
+  })
+  handle('interview:evidence', async (client, sessionId, evidenceId) => interviewEvidence.parse(
+    await client.request('interview.evidence', evidenceRequest.parse({ sessionId, evidenceId }))))
+  handle('interview:citation', async (client, raw) => interviewCitation.parse(
+    await client.request('interview.citation', reference.strict().parse(raw))))
+
   handle('workspace:select', async (client, ...args) => {
     if (args.length || selecting || busy) throw new TaskError('暂时无法选择目录')
     const source = generation
@@ -96,7 +125,7 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
     if (workspace?.id === id) workspace = undefined
   })
   handle('backup', async (client, restore) => {
-    if (busy || selecting || tasks.size) throw new TaskError('请先结束当前任务', 'state')
+    if (busy || selecting || writingInterview || tasks.size) throw new TaskError('请先结束当前任务', 'state')
     busy = true
     const source = generation
     try {
@@ -107,6 +136,8 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   handle('agent:run', async (client, raw) => {
     const task = taskSchema.parse(raw)
     const id = task.taskId
+    if (task.method === 'interview' && (workspace?.client !== client ||
+        !client.methods.includes('interview.get'))) throw new TaskError('请重新选择项目并授权', 'state')
     if (busy || tasks.has(id)) throw new TaskError('请先结束当前任务', 'state')
     tasks.set(id, client)
     try {
@@ -122,7 +153,9 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   for (const method of ['steering', 'steer'] as const) {
     handle('agent:' + method, async (client, raw) => {
       const params = (method === 'steer' ? steeringCommand : steeringTarget).parse(raw)
-      if (tasks.get(params.taskId) !== client) throw new TaskError('任务已结束', 'state')
+      if ('taskId' in params ? tasks.get(params.taskId) !== client : workspace?.client !== client) {
+        throw new TaskError('此次任务或授权已结束', 'state')
+      }
       return steeringState.parse(await client.request('task.' + method, params))
     })
   }

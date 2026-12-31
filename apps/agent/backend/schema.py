@@ -60,4 +60,24 @@ MIGRATIONS = (
     result_seq INTEGER, PRIMARY KEY (session_id,id),
     FOREIGN KEY (session_id,result_seq) REFERENCES session_messages(session_id,seq)
   );""",
+    """CREATE TABLE interviews (
+      session_id TEXT PRIMARY KEY NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL, project TEXT NOT NULL, deck_id TEXT NOT NULL,
+      state TEXT NOT NULL
+    );
+    CREATE TABLE interview_reports (
+      id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL REFERENCES interviews(session_id) ON DELETE CASCADE,
+      version INTEGER NOT NULL, complete INTEGER NOT NULL, data TEXT NOT NULL, frozen_revision INTEGER NOT NULL, UNIQUE(session_id,version)
+    );
+    CREATE TABLE interview_batches (
+      id TEXT PRIMARY KEY NOT NULL, report_id TEXT NOT NULL REFERENCES interview_reports(id) ON DELETE CASCADE,
+      points TEXT NOT NULL, empty_reason TEXT
+    );
+    CREATE TABLE interview_drafts (
+      id TEXT PRIMARY KEY NOT NULL, batch_id TEXT NOT NULL REFERENCES interview_batches(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL, data TEXT NOT NULL, deck_id TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending','rejected','accepted')), card_id TEXT UNIQUE
+    );
+    CREATE INDEX drafts_by_batch ON interview_drafts(batch_id);
+    CREATE INDEX batches_by_report ON interview_batches(report_id);""",
 )
