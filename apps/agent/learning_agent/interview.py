@@ -40,9 +40,11 @@ def _fields(obj, keys):
 
 
 def _text(value, limit, optional=False):
-    ensure(isinstance(value, str) and (optional or value.strip()) and
-           len(value.encode("utf-16-le")) <= limit * 2)
-    return value.strip()
+    ensure(isinstance(value, str) and len(value.encode("utf-16-le")) <= limit * 2)
+    # Unlike Python's strip(), the renderer treats a BOM as whitespace.
+    cleaned = value.replace("\ufeff", "").strip()
+    ensure(optional or cleaned)
+    return cleaned
 
 
 def _ids(values, allowed, optional=False):
@@ -52,7 +54,7 @@ def _ids(values, allowed, optional=False):
 
 
 def normalize(value):
-    return " ".join(value.casefold().split())
+    return " ".join(value.replace("\ufeff", "").casefold().split())
 
 
 def question(data, turns, evidence, can_follow):

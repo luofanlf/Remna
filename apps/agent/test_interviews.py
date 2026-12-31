@@ -239,6 +239,26 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
             await self.run_job("review")
         self.assertFalse(capture(self.db)["cards"])
 
+    async def test_repeat_task_start_replays_latest_event_without_another_request(self):
+        events = []
+        self.app.tasks.notify = events.append
+        s = await self.get()
+        key = new_id()
+        args = dict(kind="interview", action="next", sessionId=self.key, taskId=key,
+                    grantId=s["grantId"], expectedRevision=s["revision"])
+        self.replies = [dict(action="finish", reason="没有依据")]
+        ack = await self.call("task.start", **args)
+        await asyncio.gather(*self.app.tasks.workers)
+        status = await self.call("task.status", taskId=key)
+        self.assertEqual(status["type"], "completed")
+        self.assertEqual(events[-1], status)
+        events.clear()
+        self.assertEqual(await self.call("task.start", **args), ack)
+        self.assertEqual(events, [])
+        await asyncio.sleep(0)
+        self.assertEqual(events, [status])
+        self.assertEqual(len(self.requests), 1)
+
     async def test_request_budget_pairs_and_incomplete_results(self):
         await self.question()
         await self.answer(value="早先的答案" + "字" * 2600)
@@ -280,6 +300,29 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Failure):
             await self.call("interview.evidence", sessionId=self.key, evidenceId=self.refs[1])
 
+    async def test_cards_do_not_replay_unscoped_assistant_text_alongside_a_read(self):
+        await self.question()
+        await self.answer(value="第一题私有标记")
+        call = ModelResponse("上一题原话 第一题私有标记", read("b.py").tool_calls, "tool_use")
+
+        def respond(request):
+            self.refs.append(decode(request.messages[-1].content)["evidenceId"])
+            return ask(2, self.refs[1])
+
+        await self.run_job("next", call, respond)
+        await self.answer(2, True, "选中的原答")
+        report = dict(summary="整场", items=[item(1, self.refs[0]), item(2, self.refs[1])],
+                      points=[point(1), point(2)])
+        s = await self.run_job("review", report)
+        await self.cards(s, dict(drafts=[draft(key="p2", turn="t2")]), ids=["p2"])
+        messages = self.requests[-1].messages
+        check_pairs(messages)
+        self.assertNotIn("第一题私有标记", str(messages))
+        self.assertFalse(any(isinstance(m, ToolResult) for m in messages))
+        self.assertIn("选中的原答", str(messages))
+        evidence = await self.call("interview.evidence", sessionId=self.key, evidenceId=self.refs[1])
+        self.assertEqual(evidence["arguments"], {"path": "b.py"})
+
     async def test_review_point_scope_and_report_versions(self):
         await self.question()
         await self.answer()
@@ -294,7 +337,8 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         report = await self.run_job("review", value)
         with self.assertRaises(Failure):
             await self.cards(report, {}, ids=["p9"])
-        for drafts in ([draft(back="原始回答")], [draft(turn="t2")], [draft()] * 11):
+        for drafts in ([draft(back="原始回答")], [draft(back="\ufeff 原始回答 \ufeff")],
+                       [draft(" \ufeff \ufeff")], [draft(back="\ufeff")], [draft(turn="t2")], [draft()] * 11):
             s = await self.cards(report, dict(drafts=drafts), "failed")
             self.assertFalse(s["batches"])
         s = await self.cards(report, dict(drafts=[draft()]))

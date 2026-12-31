@@ -90,6 +90,9 @@ class Tasks:
         event = dict(instanceId=self.instance, taskId=task.key, kind=task.kind,
                      seq=task.seq, type=phase, **data)
         self.latest[task.key] = event
+        self._notify(event)
+
+    def _notify(self, event):
         # The start acknowledgement is written before the first notification.
         public = {k: v for k, v in event.items() if k != "feedback"}
         asyncio.get_running_loop().call_soon(self.notify, public)
@@ -150,7 +153,9 @@ class Tasks:
             signature = sha256(json.dumps(p, sort_keys=True).encode()).digest()
             if key in self._interview_requests:
                 check(signature == self._interview_requests[key])
-                # Retries can query task.status without submitting another model request.
+                # A reattached listener needs a notification to query task.status.
+                # Reuse the original sequence number, including for a terminal event.
+                self._notify(self.latest[key])
                 return dict(instanceId=self.instance, taskId=key, accepted=True)
         check(key not in self.latest and len(self.workers) < 8)
         if "preview" in p:

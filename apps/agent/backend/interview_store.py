@@ -64,9 +64,12 @@ class InterviewStore:
         groups = {}
         for ref in dict.fromkeys(ids):
             rows, _, _ = self.group(session, ref)
-            # Never leak a sibling call/result from an unselected point into a card request.
-            if selected_only and any(decode(r.message.content).get("evidenceId") not in ids for r in rows[1:]):
-                continue
+            if selected_only:
+                # Free-form text alongside a tool call can quote unrelated answers.
+                # Keep such groups local, as with any unselected sibling result.
+                if rows[0].message.content or any(
+                        decode(r.message.content).get("evidenceId") not in ids for r in rows[1:]):
+                    continue
             groups[rows[0].seq] = rows
         return groups
 
