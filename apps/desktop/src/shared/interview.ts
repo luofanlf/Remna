@@ -1,0 +1,79 @@
+import { z } from 'zod'
+
+// The renderer can address a stored session, never supply a path, tool or prompt.
+// Match the Python and DOM limits in UTF-16 code units, including non-BMP text.
+const nonEmpty = (limit: number) => z.string().refine(value => !!value.trim() && value.length <= limit)
+const session = { sessionId: z.uuid() }
+const counter = z.int().nonnegative()
+const revision = z.int().positive()
+const ids = z.array(z.string().min(1))
+const card = { id: z.uuid(), revision }
+const editable = {
+  ...card, front: nonEmpty(4000), back: nonEmpty(20000), deckId: z.uuid()
+}
+const consent = { workspaceId: z.uuid(), base: z.string().min(1).max(2048), model: z.string().min(1).max(150) }
+const operation = { ...session, operationId: z.uuid(), expectedRevision: counter }
+export const interviewCommand = z.discriminatedUnion('action', [
+  z.strictObject({ ...operation, action: z.literal('create'), ...consent, topic: nonEmpty(500), deckId: z.uuid() }),
+  z.strictObject({ ...operation, action: z.literal('resume'), ...consent }),
+  z.strictObject({ ...operation, action: z.literal('answer'), turnId: z.string().min(1),
+    text: nonEmpty(4000), finish: z.boolean() }),
+  z.strictObject({ ...operation, action: z.literal('skip'), turnId: z.string().min(1) }),
+  z.strictObject({ ...operation, action: z.enum(['stop', 'pause', 'end', 'delete']) }),
+  z.strictObject({ ...operation, action: z.literal('edit'), ...editable }),
+  z.strictObject({ ...operation, action: z.literal('reject'), ...card }),
+  z.strictObject({ ...operation, action: z.literal('accept'), batchId: z.uuid(),
+    items: z.array(z.strictObject({ ...editable, duplicateKey: z.string(), allowDuplicate: z.boolean() })).min(1).max(10) })
+])
+export const interviewList = z.strictObject({ offset: counter.optional(), limit: revision.max(20).optional() })
+export const interviewGet = z.strictObject({ ...session, batchId: z.uuid().optional(), reportId: z.uuid().optional() })
+export const evidenceRequest = z.strictObject({ ...session, evidenceId: z.string().min(1) })
+export const interviewReceipt = z.strictObject({ revision: counter })
+
+const turn = z.strictObject({
+  turnId: z.string(), question: z.string(), focus: z.string(), parentTurnId: z.string().nullable(),
+  answer: z.string().nullable(), skipped: z.boolean(), direction: z.string(), evidenceIds: ids
+})
+const evaluation = z.strictObject({
+  turnId: z.string(), verdict: z.enum(['correct', 'partial', 'incorrect', 'unverified']),
+  reason: z.string(), referenceAnswer: z.string(), evidenceIds: ids
+})
+const report = z.strictObject({
+  reportId: z.uuid(), version: revision, coveredTurnIds: ids, summary: z.string(), items: z.array(evaluation),
+  points: z.array(z.strictObject({ pointId: z.string(), title: z.string(), turnIds: ids, reason: z.string() }))
+})
+const draft = z.strictObject({
+  ...editable, reason: z.string(), pointIds: ids, turnIds: ids,
+  status: z.enum(['pending', 'rejected', 'accepted']), duplicates: z.array(z.string()), duplicateKey: z.string()
+})
+const batch = z.strictObject({ id: z.uuid(), pointIds: ids, emptyReason: z.string(), drafts: z.array(draft) })
+const version = z.strictObject({ id: z.uuid(), version: revision })
+export const interviewSummary = z.strictObject({
+  ...session, topic: z.string(), project: z.string(), createdAt: counter,
+  phase: z.enum(['next', 'answer', 'review', 'reported', 'ended']), paused: z.boolean()
+})
+export const interviewSnapshot = interviewSummary.extend({
+  deckId: z.uuid(), revision, grantId: z.uuid().nullable(), service: z.string(), remaining: counter,
+  reason: z.string(), unusedDirection: z.boolean(), truncated: z.boolean(), contextStart: counter.nullable(),
+  turns: z.array(turn), report: report.nullable(), partial: report.nullable(),
+  batch: batch.nullable(), batchReport: report.nullable(),
+  batches: z.array(version.extend({ pending: counter })), reports: z.array(version)
+})
+const object = z.record(z.string(), z.unknown())
+export const interviewEvidence = z.strictObject({
+  tool: z.string(), arguments: object, result: object, createdAt: counter
+})
+export const interviewCitation = z.strictObject({
+  ...session, topic: z.string(), version: revision, stale: z.boolean(),
+  turns: z.array(turn), items: z.array(evaluation)
+}).nullable()
+
+export type InterviewQuery = z.infer<typeof interviewGet>
+export type Interview = z.infer<typeof interviewSnapshot>
+export type InterviewSummary = z.infer<typeof interviewSummary>
+export type InterviewCommand = z.infer<typeof interviewCommand>
+export type Evidence = z.infer<typeof interviewEvidence>
+export type InterviewSource = z.infer<typeof interviewCitation>
+export type Report = z.infer<typeof report>
+export type Turn = z.infer<typeof turn>
+export type ProjectDraft = z.infer<typeof draft>

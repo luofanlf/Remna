@@ -154,6 +154,27 @@ expect("shutdown", None)
   } finally { await backend.close() }
 })
 
+test('面试复盘通过同一任务协议汇报进度和预算错误，不附带问答正文', async () => {
+  const task: Task = { version: 1, method: 'interview', sessionId: randomUUID(), grantId: randomUUID(),
+    action: 'review', expectedRevision: 9, taskId: randomUUID() }
+  const backend = await startBackend(scripted(`
+assert set(task) == {"instanceId", "taskId", "kind", "action", "sessionId", "grantId", "expectedRevision"}
+assert task["kind"] == "interview" and task["action"] == "review"
+event(seq=1, type="started")
+event(seq=2, type="progress", completed=1, total=3)
+event(seq=3, type="failed", code="model", reason="budget")
+expect("task.status", dict(identity, seq=3, type="failed", code="model", reason="budget"))
+expect("shutdown", None)
+`), dataDir)
+  try {
+    const updates: TaskUpdate[] = []
+    expect(await backend.runTask(task, update => updates.push(update)))
+      .toMatchObject({ type: 'failed', message: expect.stringContaining('材料超出') })
+    const id = { version: 1, method: 'interview', taskId: task.taskId }
+    expect(updates).toEqual([{ ...id, type: 'started' }, { ...id, type: 'progress', completed: 1, total: 3 }])
+  } finally { await backend.close() }
+})
+
 test('拒绝非白名单通知、携带内容的事件和错实例终态', async () => {
   for (const script of [
     'send(method="model.complete", params={})',

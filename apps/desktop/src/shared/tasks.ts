@@ -3,7 +3,13 @@ import type { Feedback, GradePreview } from './ai'
 import { reference } from './library'
 
 const envelope = { version: z.literal(1), taskId: z.uuid() }
-export const taskSchema = z.discriminatedUnion('method', [
+const interview = {
+  ...envelope, method: z.literal('interview'), sessionId: z.uuid(), grantId: z.uuid(), expectedRevision: z.int().positive()
+}
+export const taskSchema = z.union([
+  z.strictObject({ ...interview, action: z.enum(['next', 'review']) }),
+  z.strictObject({ ...interview, action: z.literal('cards'), reportId: z.uuid(),
+    reportVersion: z.int().positive(), pointIds: z.array(z.string().min(1)).min(1) }),
   z.strictObject({
     ...envelope, method: z.literal('cards.generate'), documentId: z.string().regex(/^[a-f0-9]{64}$/),
     preferred: z.union([z.uuid(), z.literal('')]), instruction: z.string().max(500)
@@ -14,10 +20,13 @@ export const taskSchema = z.discriminatedUnion('method', [
   })
 ])
 
-export const steeringTarget = z.strictObject({ taskId: z.uuid(), documentId: z.string().regex(/^[a-f0-9]{64}$/) })
-export const steeringCommand = steeringTarget.extend({
-  operationId: z.uuid(), expectedRevision: z.int().nonnegative(), instruction: z.string().max(500).nullable()
-})
+const documentTarget = z.strictObject({ taskId: z.uuid(), documentId: z.string().regex(/^[a-f0-9]{64}$/) })
+const interviewTarget = z.strictObject({ sessionId: z.uuid(), grantId: z.uuid() })
+const steeringChange = {
+  operationId: z.uuid(), expectedRevision: z.int().nonnegative(), instruction: z.string().refine(value => value.length <= 500).nullable()
+}
+export const steeringTarget = z.union([documentTarget, interviewTarget])
+export const steeringCommand = z.union([documentTarget.extend(steeringChange), interviewTarget.extend(steeringChange)])
 export const steeringState = z.strictObject({
   revision: z.int().nonnegative(), active: z.string().max(500), pending: z.string().max(500).nullable(),
   nextSection: z.int().positive().nullable()
@@ -31,10 +40,10 @@ type Identity = Pick<Task, 'version' | 'taskId'>
 export type TaskUpdate = Identity & (
   | { type: 'started'; method: Task['method'] }
   | { type: 'preview'; method: 'answer.grade'; preview: GradePreview }
-  | { type: 'progress'; method: 'cards.generate'; completed: number; total: number }
+  | { type: 'progress'; method: 'cards.generate' | 'interview'; completed: number; total: number }
 )
 export type TaskResult = Identity & (
-  | { type: 'completed'; method: 'cards.generate' }
+  | { type: 'completed'; method: 'cards.generate' | 'interview' }
   | { type: 'completed'; method: 'answer.grade'; feedback: Feedback }
   | { type: 'cancelled' }
   | { type: 'failed'; code: 'model' | 'state' | 'internal'; message: string }

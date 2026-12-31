@@ -1,3 +1,4 @@
+import type { Evidence, Interview, InterviewCommand, InterviewQuery, InterviewSource, InterviewSummary } from './interview'
 import type { SteeringCommand, SteeringState, SteeringTarget, Task, TaskResult, TaskUpdate } from './tasks'
 import type { Source, Batch, Citation, DocumentFormat, DocumentImport } from './document'
 import { feedbackSchema, type Kind, type Settings, type Update } from './ai'
@@ -70,6 +71,11 @@ declare global {
       onBackendState: (listener: (state: BackendState) => void) => () => void
       practiceQueue: (deckId: string | null) => Promise<string[]>
       importDocument: (title: string, data: Uint8Array, format: DocumentFormat, expectedId?: string) => Promise<DocumentImport>
+      interviews: (offset: number) => Promise<InterviewSummary[]>
+      interview: (query: InterviewQuery) => Promise<Interview>
+      interviewCommand: (command: InterviewCommand) => Promise<{ revision: number }>
+      interviewEvidence: (sessionId: string, evidenceId: string) => Promise<Evidence>
+      interviewSource: (card: Reference) => Promise<InterviewSource>
       selectWorkspace: () => Promise<WorkspaceSelection | null>
       releaseWorkspace: (id: string) => Promise<void>
       backup: (restore: boolean) => Promise<string>

@@ -24,11 +24,15 @@ test('桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回值
   const { card } = baseline.grade
   const { documentId } = baseline.generate
   const endpoint = { base: 'https://example.invalid/v1', model: 'test' }
-  const channels = { ...baseline.channels, selectWorkspace: 'workspace:select',
+  const channels = { ...baseline.channels, interviews: 'interview:list', interview: 'interview:get',
+    interviewCommand: 'interview:command', interviewEvidence: 'interview:evidence', interviewSource: 'interview:citation', selectWorkspace: 'workspace:select',
     releaseWorkspace: 'workspace:release', steering: 'agent:steering', steer: 'agent:steer' }
   const target = { taskId: generate.taskId, documentId }
   type Channel = keyof typeof channels
   const calls: { [K in Channel]: Parameters<Client[K]> } = {
+    interviews: [0], interview: [{ sessionId: grade.taskId }],
+    interviewCommand: [{ action: 'pause', sessionId: grade.taskId, operationId: generate.taskId, expectedRevision: 2 }],
+    interviewEvidence: [grade.taskId, 'e1'], interviewSource: [card],
     selectWorkspace: [], releaseWorkspace: [grade.taskId],
     steering: [target], steer: [{ ...target, operationId: grade.taskId, expectedRevision: 1, instruction: null }],
     backup: [false], batch: [documentId], runTask: [generate], cancelTask: [generate.taskId],
