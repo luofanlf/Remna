@@ -317,7 +317,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(empty["batch"]["drafts"], [])
         self.assertEqual(len(empty["batches"]), 2)
 
-    async def test_partial_review_retries_only_missing_and_preserves_prior_report(self):
+    async def split_review(self):
         await self.question()
         for n in range(1, 4):
             await self.answer(n, n == 3, f"答案{n}" + "文" * 2900)
@@ -325,6 +325,36 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
                 await self.run_job("next", ask(n + 1, self.refs[0]))
         first = dict(summary="前半", items=[item(1, self.refs[0]), item(2, self.refs[0])], points=[point(1, 2)])
         last = dict(summary="后半", items=[item(3, self.refs[0])], points=[point(3)])
+        return first, last
+
+    async def test_late_second_batch_after_cancellation_cannot_publish(self):
+        first, last = await self.split_review()
+        started = asyncio.Event()
+
+        async def late(request):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                return ModelResponse(encode(last), stop_reason="stop")
+
+        self.replies = [first, late]
+        s = await self.get()
+        key = new_id()
+        await self.call("task.start", taskId=key, kind="interview", action="review", sessionId=self.key,
+                        grantId=s["grantId"], expectedRevision=s["revision"])
+        await asyncio.wait_for(started.wait(), 2)
+        before = await self.get()
+        self.assertEqual(before["partial"]["coveredTurnIds"], ["t1", "t2"])
+        await self.call("task.cancel", taskId=key)
+        await asyncio.gather(*self.app.tasks.workers, return_exceptions=True)
+        self.assertEqual((await self.call("task.status", taskId=key))["type"], "cancelled")
+        self.assertEqual(await self.get(), before)
+        resumed = await self.run_job("review", last)
+        self.assertEqual(resumed["report"]["coveredTurnIds"], ["t1", "t2", "t3"])
+
+    async def test_partial_review_retries_only_missing_and_preserves_prior_report(self):
+        first, last = await self.split_review()
         s = await self.run_job("review", first, ModelError(), expected="failed")
         self.assertEqual(s["partial"]["coveredTurnIds"], ["t1", "t2"])
         self.assertIsNone(s["report"])

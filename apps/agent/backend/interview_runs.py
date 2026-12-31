@@ -19,11 +19,16 @@ class InterviewRun:
         self.turns = turns(session, self.state)
         self.action = params["action"]
         self.published = False
+        self.task_run = None
         self.frozen = None
         self.total = [t["turnId"] for t in self.turns if t["answer"] is not None]
         self.covered = 0
 
     def _authorize(self):
+        # Every batch has its own Agent. The task's cancellation must also
+        # block late replies from every later batch before they can publish.
+        if self.task_run:
+            self.task_run.check()
         check(self.grant is self.session.grant and self.grant.workspace is self.learning.workspace)
 
     def _question(self):
@@ -101,13 +106,13 @@ class InterviewRun:
         try:
             prompts = {"next": self._question, "review": self._review, "cards": self._cards}[self.action]()
             first = self._prepare(prompts[0], self.op)
+            self.task_run = first.agent.run
         except Exception:
             self._finish("failed")
             raise
 
         async def execute(progress):
             for index, prompt in enumerate(prompts):
-                first.agent.run.check()
                 self._authorize()
                 job = first if not index else self._prepare(prompt, Operation(new_id(), self.session.head.revision))
                 await job.execute()
