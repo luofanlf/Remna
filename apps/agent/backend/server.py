@@ -10,6 +10,7 @@ import sys
 import uuid
 
 from learning_agent.agent import LearningAgent
+from learning_agent.history import Conflict
 from learning_agent.workspace import Workspace
 
 from .credentials import NativeChannel, Settings
@@ -24,6 +25,7 @@ from .reviews import Reviews
 from .learning import LearningServices
 from .inputs import fields
 from .tasks import Tasks
+from .interviews import Interviews
 from .errors import Failure, check, require
 
 MAX_FRAME = 4 * 1024 * 1024
@@ -64,6 +66,7 @@ class Backend:
             selected = Workspace(Path(directory), self.root)
         except (ValueError, OSError, RuntimeError):
             raise Failure(-32004, "Directory unavailable") from None
+        self.interviews.detach()
         self.learning.bind_workspace(selected)
         return {"id": selected.id, "name": selected.cwd.name or "/"}
 
@@ -72,6 +75,7 @@ class Backend:
         require(isinstance(params["id"], str))
         current = self.learning.workspace
         if current and current.id == params["id"]:
+            self.interviews.detach()
             self.learning.bind_workspace(None)
 
     def health(self, params):
@@ -109,6 +113,8 @@ class Backend:
         services = LearningServices(self.store.db, drafts, self.operations.settings)
         self.learning = LearningAgent(services, SessionHistory(self.store.db))
         self.tasks = Tasks(self.learning, self.instance, self.notify)
+        self.interviews = Interviews(self.learning, self.tasks)
+        self.methods.update(self.interviews.methods())
         self.methods.update(self.tasks.methods())
         self.methods.update({"workspace.select": self.select_workspace, "workspace.release": self.release_workspace})
         self.ready = True
@@ -126,16 +132,21 @@ class Backend:
         if method == "draft.accept" and set(params) == {"token"}:
             raw = consume(self.store.transfer, params["token"])
             params = json.loads(raw.decode(), object_pairs_hook=unique_object, parse_constant=invalid_number)
-        result = self.methods[method](params)
-        if asyncio.iscoroutine(result):
-            result = await result
+        try:
+            result = self.methods[method](params)
+            if asyncio.iscoroutine(result):
+                result = await result
+        except (Conflict, PermissionError):
+            raise Failure(-32004, "State conflict") from None
         if method == "backup.restore":
+            self.interviews.detach()
             self.learning.sessions.reset()
             self.learning.bind_workspace(None)
             self.tasks.reset()
             self.operations.reset()
             self.reviews.pending.clear()
         elif method == "settings.save" and params["kind"] == "text":
+            self.interviews.detach()
             self.learning.sessions.revoke()
             self.tasks.cancel_all()
         return result

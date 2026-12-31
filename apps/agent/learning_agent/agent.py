@@ -16,6 +16,7 @@ class Job:
     execute: Callable
     steering: Optional[Steering] = None
     document_id: Optional[str] = None
+    on_finish: Optional[Callable] = None
 
     def abort(self):
         self.agent.abort()
@@ -59,7 +60,7 @@ class LearningAgent:
 
         authorize()
         tools = tuple(skill.tools)
-        if grant.workspace:
+        if grant.workspace and skill.use_workspace:
             tools += self.workspace_tools(grant.workspace.id)
         run = AgentRun(run_id, skill.rounds, skill.rounds)
         agent = Agent(run, self.services.model(run, authorize, version=grant.service))

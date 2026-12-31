@@ -59,7 +59,7 @@ class StorageTest(unittest.TestCase):
         from backend.store import compare
 
         def fail_final(db, copy, version):
-            if version == 7:
+            if version == len(MIGRATIONS):
                 raise Failure(-32004, "State conflict")
             return compare(db, copy, version)
 
@@ -72,10 +72,36 @@ class StorageTest(unittest.TestCase):
             self.assertEqual(copy.execute("SELECT name FROM decks").fetchone()[0], "保留")
         for _ in range(2):
             with closing(Store(self.root).db) as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], len(MIGRATIONS))
                 self.assertEqual(db.execute("SELECT name FROM decks").fetchone()[0], "保留")
                 self.assertEqual(db.execute("SELECT count(*) FROM learning_sessions").fetchone()[0], 0)
         self.assertEqual(len(list(self.root.glob("before-v6*.sqlite"))), 2)
+
+    def test_ready_v7_preserves_history_and_rolls_back_interview_schema(self):
+        path = self.root / "remna.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            migrate(db, 0, 7)
+            db.execute("INSERT INTO learning_sessions VALUES ('s','study','old',NULL,1,'paused')")
+            db.execute("""INSERT INTO session_messages VALUES
+                ('s',1,'id',1,'run','call',1,'user','{"message":{"content":"历史"},"sources":[]}')""")
+            db.commit()
+        (self.root / "backend-v2.ready").write_bytes(b"2\n")
+        from backend.store import compare
+
+        def fail(db, copy, version):
+            if version == len(MIGRATIONS):
+                raise Failure(-32004, "State conflict")
+            return compare(db, copy, version)
+
+        with patch("backend.store.compare", side_effect=fail), self.assertRaises(Failure):
+            Store(self.root)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='interviews'").fetchone())
+        with closing(Store(self.root).db) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM interviews").fetchone()[0], 0)
+            self.assertIn("历史", db.execute("SELECT payload FROM session_messages").fetchone()[0])
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
 
     def test_handoff_all_tables_and_lost_database(self):
         path = self.root / "remna.sqlite"

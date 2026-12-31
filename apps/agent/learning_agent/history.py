@@ -75,13 +75,17 @@ class MemoryHistory:
             if row.seq < before:
                 yield deepcopy(row)
 
-    def commit(self, previous, head, entry=None, receipt=None):
+    def commit(self, previous, head, entry=None, receipt=None, *, effect=None, create=False):
         key = previous.id
+        if create:
+            self.create(previous)
         if self.head(key) != previous:
             raise Conflict()
         if head is None:
             del self.heads[key], self.entries[key], self.receipts[key]
             return
+        if effect:
+            effect(head, entry)
         if entry:
             self.entries[key].append(deepcopy(entry))
         if receipt:
@@ -108,7 +112,7 @@ def _complete(messages):
     return messages
 
 
-def _unique_ids(messages):
+def unique_ids(messages):
     # Tool ids are only unique within an Agent.prompt. Rewrite both sides of
     # collisions on this request copy, never the session or the execution queue.
     used = set()
@@ -132,7 +136,7 @@ def _unique_ids(messages):
             yield item
 
 
-def _cost(item):
+def message_cost(item):
     # Conservative UTF-8 estimate including JSON escaping, role and protocol
     # overhead. The model adapter independently checks its actual wire encoding.
     return 96 + len(encode(asdict(item)).encode())
@@ -140,7 +144,7 @@ def _cost(item):
 
 def project(recent, current, tools, budget):
     """Keep a suffix of whole prompts, bounded even when the log is large."""
-    remaining = budget - sum(map(_cost, current)) - sum(map(_cost, tools))
+    remaining = budget - sum(map(message_cost, current)) - sum(map(message_cost, tools))
     if remaining < 0:
         raise ModelError()
     selected = []
@@ -160,7 +164,7 @@ def project(recent, current, tools, budget):
             if not required <= allowed:
                 truncated = True
                 break
-            remaining -= sum(map(_cost, messages))
+            remaining -= sum(map(message_cost, messages))
             if remaining < 0:
                 truncated = True
                 break
@@ -169,4 +173,4 @@ def project(recent, current, tools, budget):
             selected.extend(reversed(messages))
             turn = []
     system, *new = current
-    return tuple(_unique_ids([system, *reversed(selected), *new])), start, truncated, sources
+    return tuple(unique_ids([system, *reversed(selected), *new])), start, truncated, sources
