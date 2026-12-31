@@ -38,13 +38,13 @@ M10 的会话创建、按序分页、提交与重新授权仅供 Python 学习�
 
 **M8J.3 统一入口**　保持 v2 方法、字段、握手及终态语义。当前桌面 [Task 类型](../apps/desktop/src/shared/tasks.ts) 中的 `version: 1` 是界面消息版本。[任务适配器](../apps/desktop/src/main/sidecar/backend-tasks.ts) 校验它，将 `method` 映射为 `kind`，再发 `task.start`。Python 根据已登记的业务意图构造 `LearningAgent.prompt` 的输入。禁止公开通用 Prompt、任意工具调用、原始历史或系统提示词入口。
 
-`backend/server.py` 在启动时装配服务。`backend/tasks.py` 只对接学习层的业务意图、句柄与公开事件。`learning_agent` 选择技能和权限，`agent_core` 管理执行，`ai` 通过受信适配器请求指定服务。三层之间使用进程内调用。普通学习、备份与转写沿用独立命令。
+`backend/server.py` 在启动时装配服务。`backend/tasks.py` 只对接学习层的业务意图、句柄与公开事件。`learning_agent` 按固定入口装配规则与受限工具，`agent_core` 管理执行，`ai` 通过受信适配器请求指定服务。三层之间使用进程内调用。普通学习、备份与转写沿用独立命令。
 
 Electron 继续管理系统凭据和原生文件授权。Python 凭据服务沿用 fd 3，按用途及配置版本解析授权。`ai` 只在实际 HTTP 发送期间通过注入的适配器使用所需凭据。禁止向 AgentState、模型消息或工具返回密钥。
 
 | 外部语义 | Python 内部映射 | 客户端可见结果 |
 | --- | --- | --- |
-| `task.start` | 一次用户动作对应一个 AgentRun，沿用 `taskId`。受理时绑定当前实例、技能、来源和模型配置版本 | 先返回 `accepted`，再发一次 `started`。参数不合法直接拒绝，不产生运行 |
+| `task.start` | 一次用户动作对应一个 AgentRun，沿用 `taskId`。受理时绑定当前实例、动作、来源和模型配置版本 | 先返回 `accepted`，再发一次 `started`。参数不合法直接拒绝，不产生运行 |
 | `task.event` 状态事件 | 只投递核验后的公开事件。模型轮次、读取工具和暂存候选均不推进进度 | `seq` 单调递增。仅事务提交后报告 `progress` 中的 `completed` 和 `total`，终态为 `completed`、`failed` 或 `cancelled` |
 | `task.status` | 读取当前实例的最近状态。批改成功后才附反馈。资料进度的持久依据是已完成段和草稿 | 跳号、终态对账。重启后重读资料，旧运行 ID 不会恢复调用 |
 | `task.cancel` | 定向调用 `abort`。先撤销资格，再中断工作。重复取消无新增终态 | 保留已提交段，不发布迟到结果 |
@@ -67,7 +67,7 @@ Electron 继续管理系统凭据和原生文件授权。Python 凭据服务沿�
 
 ## M11 项目面试通信
 
-沿用 v2，通过握手方法表和[桌面白名单](../apps/desktop/src/shared/interview.ts)校验请求。[面试服务](../apps/agent/backend/interviews.py)管理授权和状态。`interview.next`、`interview.review` 和 `interview.cards` 是 Python 内部技能名。桌面提交用户的操作和目标引用，不能指定任意 Prompt、上传拼接历史、替换评价正文或调用文件工具。
+沿用 v2，通过握手方法表和[桌面白名单](../apps/desktop/src/shared/interview.ts)校验请求。[面试服务](../apps/agent/backend/interviews.py)管理授权和状态。`interview.next`、`interview.review` 和 `interview.cards` 是 Python 内部动作名。桌面提交用户的操作和目标引用，不能指定任意 Prompt、上传拼接历史、替换评价正文或调用文件工具。
 
 - `interview.list` 每页至多 20 场。`interview.get` 返回进度和一场的最多 10 题，可指定 `reportId` 或 `batchId` 读取历史版本或批次。`interview.evidence` 返回已引用的原始调用和结果，`interview.citation` 只按有效的卡片 ID 和修订号查来源。
 - `interview.command` 要求 `sessionId`、`operationId`、`expectedRevision` 和 `action`。`create` 从版本 0 开始，`resume` 核对原目录和服务。`answer` 先保存原答，`skip` 标记跳过，`stop` 冻结问答，`pause` 撤权，`end` 放弃剩余草稿并结束，`delete` 删除本机会话。`edit`、`reject`、`accept` 按草稿版本执行，确认还复核重复提示。成功回执返回 `revision`。
@@ -95,8 +95,10 @@ Electron 继续管理系统凭据和原生文件授权。Python 凭据服务沿�
 | 开场和继续 | 区分继续当前场、同会话再练和新建会话。展示主题、服务、旧考点使用范围与未完成事项 | 为新场分配稳定 `interviewId`。同会话独立题序和方向，原场仍可复盘和审卡。新会话不继承权限或历史 |
 | 读取与修改 | 按会话列出场次，查询和写入定位到目标场。报告、草稿和依据带原版本引用。结束整份会话或删除时确认影响范围 | 所有场次操作校验 `sessionId` 与 `interviewId` 的关系。写入另核对操作签名和预期版本，任务与引导核对授权代次。旧请求不得自动映射到最新场 |
 | 运行准备 | 展示要发送的场次与范围。额外模型摘要标明接收服务、可能的费用和跳过选项。可调整方向和取消 | 先在本机计算。需要同意时返回可核对的范围和版本，未经同意不外发做摘要。确认过期重新计算，拒绝则按本机预算继续或提示缩小范围 |
-| 运行与恢复 | 区分整理中、正在出题、复盘已覆盖题数和制卡批次。重连先取本机进度 | 沿用原任务与唯一终态。摘要不占题额，回查不计作新回答。最终请求前核对方向、授权、版本和预算。失败或重启不重放计费操作 |
+| 运行与恢复 | 区分整理中、正在出题、复盘已覆盖题数和制卡批次。重连先取本机进度 | 沿用原任务与唯一终态。摘要和按题取原文不占题额，也不写入新回答。最终请求前核对方向、授权、版本和预算。失败或重启不重放计费操作 |
 
-`read_session` 只在 Python 内作为受限工具注册。客户端回看仍用具名业务查询，不能要求读取任意数据库区间。进度通知仅含状态与计数，原答、摘要、工具输出及凭据不进事件或日志。删除摘要不删除会话。整份会话删除或恢复成功后，撤销关联授权并清理本机场次、摘要、回执与来源链接。
+**12D 运行配置只在 Python 内构造。** `task.start` 沿用白名单动作，桌面不能传入 `RunConfig`、提示模板、工具列表或技能路径。按场、题号、报告版本和选点准备原文由后端完成，M12 和 M13 不提供模型回查工具或通用历史 RPC。客户端回看仍用 `interview.get`、`interview.evidence`、`interview.citation` 等具名业务查询。
 
-**M13–M15。** 语音沿用 `speech.*`，提交确认文本时核对目标场和题号。粘贴问答进入独立待复盘场次。`task.followUp` 只预约已指定生成批次成功后的本地查重。学习提示按用户选择显式提交，评估不增加后台上报。
+进度通知仅含状态与计数，原答、摘要、工具输出及凭据不进事件或日志。删除摘要不删除会话。整份会话删除或恢复成功后，撤销关联授权并清理本机场次、摘要、回执与来源链接。
+
+**M13–M15。** 语音沿用 `speech.*`，提交确认文本时核对目标场和题号。粘贴问答进入独立待复盘场次。`task.followUp` 只预约已指定生成批次成功后的本地查重。学习提示按用户选择显式提交。M14C 才计划引入模型工具 `read_session`，默认关闭。届时桌面只提交用户另行授权的范围，Python 核验来源和权限，工具不作为桌面方法暴露。评估不增加后台上报。
