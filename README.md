@@ -4,9 +4,11 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 
 **M8J 已切换到 Python 本地后端。** Electron 启动一个随应用退出的 Python 子进程，通过私有标准流 JSON-RPC 调用它。卡库、FSRS、资料、备份、模型和 Agent 都在 Python 内运行。桌面负责界面、录音、原生文件交接、系统凭据和进程管理。验证范围见[交付记录](docs/delivery.md)。
 
-**Learning Agent 三层架构**　批改和资料制卡都从 [LearningAgent.prompt](apps/agent/learning_agent/agent.py) 进入。[学习技能](apps/agent/learning_agent/skills.py)确定上下文和工具范围，[通用循环](apps/agent/agent_core/agent.py)执行模型和工具调用，[模型适配层](apps/agent/ai/openai_compatible.py)负责协议转换。三层共用一个 Python 子进程，语音转写单独授权。
+**Learning Agent 三层架构**　批改、资料制卡和项目面试都从 [LearningAgent.prompt](apps/agent/learning_agent/agent.py) 进入。[学习技能](apps/agent/learning_agent/skills.py)确定上下文和工具范围，[通用循环](apps/agent/agent_core/agent.py)执行模型和工具调用，[模型适配层](apps/agent/ai/openai_compatible.py)负责协议转换。三层共用一个 Python 子进程，语音转写单独授权。
 
-**开发进度**　M9–M10 已具备工作目录、四个只读工具和本机会话。M11 计划在「AI 制卡」接入[项目面试](docs/learning-agent-product.md)。同一个学习助手先结合项目提问，再对照原答与代码生成复盘报告，最后按你选的知识点制卡。草稿经确认才入库。M12 优化长会话，M13 扩展输入和预约操作。见[分阶段计划](docs/plan.md)。
+**项目面试（M11）**　在「AI 制卡 → 项目面试」里选文件夹、主题和目标分类。确认后，助手可以只读查询代码，逐题提问。结束后按需生成复盘，选择值得复习的知识点，审核草稿后入库。下次翻面可回看当时的原答、评价和代码依据。[完整示例](docs/learning-agent-product.md)和[后续计划](docs/plan.md)可供对照。
+
+使用支持工具调用的文本模型。确认开始或恢复前，请核对服务地址和目录范围。文件名、代码片段及已提交的问答可能发送到该服务。仅选择文件夹不会触发读取代码或模型请求。关闭窗口会撤销权限，重新打开可离线查看记录。
 
 ## 开发文档
 
@@ -122,4 +124,4 @@ REMNA_PACKAGED=/Applications/Remna.app/Contents/MacOS/Remna pnpm exec playwright
 
 侧栏「AI 制卡」支持 Markdown、TXT、带文本层的 PDF 和粘贴文本。首次导入 PDF 需要先核对样段并确认。提取的文字保存在本机。首次导入可直接点击「配置文本模型」，保存后会回到当前资料。选择目标分类或采用 AI 建议，点击「生成卡片」。模型按段处理，能查询进度、分类和匹配的题目摘要。较长的段落先发开头，模型拿到本段完整原文后才能交候选。失败后重新打开资料可以继续。核对引用、修改问题和背面、勾选后确认入库。
 
-「备份与恢复」可导出 .remna 文件，包含提取的资料原文、草稿、分类、卡片和学习记录。文件未加密，模型设置需在目标机器单独配置。SQLite v7 的学习会话、工具记录和操作回执仅保存在本机，导出文件和恢复前的自动备份均不包含这些内容。确认恢复会替换本地学习数据并清除这些会话，恢复前副本写在应用数据目录的 `before-restore-<UUID>.remna`，每次恢复单独保留。
+「备份与恢复」可导出 .remna 文件，包含提取的资料原文、草稿、分类、卡片和学习记录。文件未加密，模型设置需在目标机器单独配置。SQLite v8 的学习会话、工具记录、操作回执、面试复盘、待审面试草稿和来源链接仅保存在本机，导出文件和恢复前的自动备份均不包含这些内容。已确认的面试卡片和卡面上的项目内容会进入备份。确认恢复会替换本地学习数据并清除这些会话及面试关联，恢复前副本写在应用数据目录的 `before-restore-<UUID>.remna`，每次恢复单独保留。
