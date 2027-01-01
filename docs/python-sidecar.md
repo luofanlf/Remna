@@ -63,20 +63,22 @@ Electron 继续管理系统凭据和原生文件授权。Python 凭据服务沿�
 
 渲染进程只能打开目录选择器或按本次选择编号解除。主进程经 `workspace.select` 将原生选择结果交给 Python。返回随机编号和目录名，绝对路径不进入渲染进程。选中时只核对目录身份。没有项目扫描、模型请求、进程目录切换或数据库写入。
 
-`workspace.release` 按编号撤销，旧编号不能误撤新目录。更换目录、关闭制卡窗口、页面重载、后端退出、恢复资料库均使本次授权失效。目录工具不暴露为 RPC。
+`workspace.release` 按编号撤销，旧编号不能误撤新目录。更换目录、离开面试会话、页面重载、后端退出、恢复资料库均使本次授权失效。目录工具不暴露为 RPC。
 
 ## M11 项目面试通信
 
 沿用 v2，通过握手方法表和[桌面白名单](../apps/desktop/src/shared/interview.ts)校验请求。[面试服务](../apps/agent/backend/interviews.py)管理授权和状态。`interview.next`、`interview.review` 和 `interview.cards` 是 Python 内部动作名。桌面提交用户的操作和目标引用，不能指定任意 Prompt、上传拼接历史、替换评价正文或调用文件工具。
 
-- `interview.list` 每页至多 20 场。`interview.get` 返回进度和一场的最多 10 题，可指定 `reportId` 或 `batchId` 读取历史版本或批次。`interview.evidence` 返回已引用的原始调用和结果，`interview.citation` 只按有效的卡片 ID 和修订号查来源。
-- `interview.command` 要求 `sessionId`、`operationId`、`expectedRevision` 和 `action`。`create` 从版本 0 开始，`resume` 核对原目录和服务。`answer` 先保存原答，`skip` 标记跳过，`stop` 冻结问答，`pause` 撤权，`end` 放弃剩余草稿并结束，`delete` 删除本机会话。`edit`、`reject`、`accept` 按草稿版本执行，确认还复核重复提示。成功回执返回 `revision`。
+- `interview.projects` 返回项目名、ID、修订号、会话数、目录显示名和来源分类 ID。`interview.saveProject` 接收 `name`（1–80 个 UTF-16 代码单元）与 `sourceDeckId`（可空）。编辑时同时传 `id` 和 `expectedRevision`。可选的 `workspaceId` 只接受当次选择编号，省略保留、传 null 解除。`interview.deleteProject` 校验 ID、版本及项目为空。
+- `create` 和 `import` 均提交 `projectId`、`projectRevision`。创建或恢复时，只要来源包含代码目录，就要传 `workspaceId`。仅用卡片分类时省略该字段。普通 `resume` 另传原 `sourceDeckId`（可空）。新建、导入、再练时入库目标 `deckId` 允许空串，编辑和接受草稿必须指定有效分类。创建、恢复及再练成功时返回本场 `grantId`，重复请求不重新授权。主进程按后端实例、会话、场次和授权号核对任务及释放请求。
+- `interview.list` 每页至多 20 场。列表和快照均包含 `projectId` 与会话原来的 `workspaceName`、`sourceDeckId`。`interview.get` 返回进度和一场的最多 10 题，可指定 `reportId` 或 `batchId` 读取历史版本或批次。`interview.evidence` 返回已引用的原始调用和结果，`interview.citation` 只按有效的卡片 ID 和修订号查来源。
+- `interview.command` 要求 `sessionId`、`operationId`、`expectedRevision` 和 `action`。`create` 从版本 0 开始，`resume` 核对原来源和服务。`answer` 先保存原答，`skip` 标记跳过，`stop` 冻结问答，`pause` 撤权，`end` 放弃剩余草稿并结束，`delete` 删除本机会话。`edit`、`reject`、`accept` 按草稿版本执行，确认还复核重复提示。成功回执返回 `revision`。
 - `task.start` 使用 `kind=interview`，提交 `taskId`、`sessionId`、`grantId`、`expectedRevision` 和动作 `next`、`review` 或 `cards`。制卡还带 `reportId`、`reportVersion`、`pointIds`。模型返回只写入会话，终态后重新读取快照。当前动作所需材料超过预算时返回 `reason=budget`。复盘以已核对题数报告进度。
-- `task.steering` 和 `task.steer` 使用 `sessionId` 与 `grantId` 定位本次目录授权，沿用方向队列的独立修订号。`nextSection` 在面试中指下一道允许调整的题号。
+- `task.steering` 和 `task.steer` 使用 `sessionId`、`interviewId` 与 `grantId` 定位本场授权，沿用方向队列的独立修订号。`nextSection` 在面试中指下一道允许调整的题号。
 
 | 阶段 | 桌面提交 | 后端处理与返回 |
 | --- | --- | --- |
-| 11A | 目录选择编号、主题、目标分类、服务确认。后续操作带会话标识、操作编号和预期版本，答题另带当前轮和文字 | 建场、出首题、保存原答、跳过、暂停、恢复、结束提问、结束会话和删除。返回稳定进度，按页回看。重新打开页面不发模型请求 |
+| 11A | 项目版本、按需选择的目录编号、主题、可选目标分类、服务确认。后续操作带会话标识、操作编号和预期版本，答题另带当前轮和文字 | 建场、出首题、保存原答、跳过、暂停、恢复、结束提问、结束会话和删除。返回稳定进度，按页回看。重新打开页面不发模型请求 |
 | 11B | 提交并继续、跳过并换题或提交并结束。调整方向走 `task.steering` / `task.steer` 的会话目标 | 继续时至多启动一次出题运行。方向绑定会话与授权代次，使用独立队列版本。展示题序、剩余题数、考点、历史可用范围和方向生效状态 |
 | 11C | 结束提问后查看记录，确认复盘范围、服务和授权，发起复盘或继续未完成部分 | 按冻结的问答版本核对已答轮次，按批提交。返回报告编号、版本、覆盖与缺失轮次、进度和状态。按页读取总评、逐题评价、依据和复习点 |
 | 11D | 传报告编号 `reportId`、版本 `reportVersion`、选中点 `pointIds` 及确认操作，允许只重试指定失败批次 | 核对同场、当前完整报告及选择范围，按关联编号回取评价、原文和依据。拒绝过期版本和跨场复用。按页读取候选与来源 |
@@ -110,7 +112,7 @@ Electron 继续管理系统凭据和原生文件授权。Python 凭据服务沿�
 ### M13 · 输入与本机查重
 
 - **13A**　语音沿用 `speech.*`，桌面核对会话、场次、授权和当前题。只把用户提交的文字交给 `answer`。
-- **13B**　`interview.command` 新增 `import` 与 `resumeImport`。[导入](../apps/desktop/src/shared/interview.ts)在版本 0 提交 `sessionId`、`operationId`、`topic`、`deckId`、`base`、`model` 和 1–10 组 `pairs`。每组 `question`、`answer`、可选 `reference` 分别最多 800、4,000、2,000 个 UTF-16 代码单元。恢复提交场次标识、操作号、预期版本和服务。两者均不接受 `workspaceId`。查询返回 `imported`，离开时 `interview.release` 仅按 `sessionId`、`interviewId` 和 `grantId` 释放对应授权，迟到请求不能撤销新授权。
+- **13B**　`interview.command` 新增 `import` 与 `resumeImport`。[导入](../apps/desktop/src/shared/interview.ts)在版本 0 提交 `projectId`、`projectRevision`、`sessionId`、`operationId`、`topic`、`deckId`、`base`、`model` 和 1–10 组 `pairs`。每组 `question`、`answer`、可选 `reference` 分别最多 800、4,000、2,000 个 UTF-16 代码单元。恢复提交场次标识、操作号、预期版本和服务。两者均不接受 `workspaceId`。查询返回 `imported`，离开时 `interview.release` 仅按 `sessionId`、`interviewId` 和 `grantId` 释放对应授权，迟到请求不能撤销新授权。
 - **13C**　[预约](../apps/desktop/src/shared/follow-up.ts)通过 `task.followUp` 提交父 `taskId`、`operationId`、独立的 `expectedRevision`（初始 0）、`action` 和来源。来源为 `documentId` 或 `sessionId`、`interviewId`、`grantId`。`checkDuplicates` 预约，`null` 撤销。回执返回 `revision` 和可空的 `childTaskId`。父任务关闭后拒绝新预约。
 - `task.followUpStatus` 按父任务、原来源和 `childTaskId` 返回 `status`、可空的 `batchId`、`checked` 与 `matches`。状态为 `queued`、`running`、`completed`、`empty`、`failed` 或 `cancelled`。子任务可通过 `task.cancel` 单独取消。不追加父任务事件，重启后不补跑。
 - 手动 `draft.check` 接收 `documentId` 和 `cards`（每项含 `id`、`front`、`category`），或 `sessionId`、`interviewId`、`batchId`，返回同一结果结构。资料大请求复用一次性中转文件。`draft.accept` 事务复查最终题面，只有用户明确确认重复后才允许 `allowDuplicate`。
