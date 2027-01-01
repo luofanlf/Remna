@@ -12,6 +12,13 @@ export interface Settings extends Endpoint {
 export interface Update extends Endpoint {
   key?: string
 }
+export const probeResultSchema = z.strictObject({
+  chat: z.literal(true),
+  json: z.boolean(),
+  tools: z.boolean()
+})
+export type ProbeResult = z.infer<typeof probeResultSchema>
+
 const items = z.array(z.string().max(1000)).max(30)
 export const feedbackSchema = z.object({
   verdict: z.enum(['correct', 'partial', 'incorrect', 'uncertain']),

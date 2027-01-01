@@ -21,7 +21,9 @@ M10 的会话创建、按序分页、提交与重新授权仅供 Python 学习�
 
 `document.import` 接收 `title` 与 `text`，或 `title`、`format`、`token`。文件仅从 `.remna-transfer/<UUID>.upload` 读取一次，拒绝链接，限 50,000,000 字节。PDF 首次导入或提供的 `expectedId` 不匹配时返回 `requiresConfirmation=true`、候选 ID 和样段，不写入。核对后重新提供文件及确认的 `expectedId`。相同 ID 复用历史分段和进度。`document.list/get`、`draft.list` 分页读取，`card.citation` 按卡片取引文。分段保存仅供 Python 内部调用，`draft.accept` 接收 `documentId` 与用户审核的 `cards`。
 
-`settings.read/save/probe` 使用 `text` 或 `speech` 配置，探测仅用于文本。私有 fd 3 使用独立双向管道，逐行 JSON 限 64 KiB，按 `instanceId`、请求 ID、用途、服务地址与版本核对。新密钥引用单次有效 15 秒。`speech.begin` 声明 UUID 与原始总字节数，`speech.chunk` 从 0 连续编号，每块最多 512 KiB 原始音频，`speech.transcribe` 只消费完整录音。120 秒未提交则清理。`operation.cancel` 按请求 ID 取消探测、上传或转写。资料文件由主进程写入受限中转文件，解析在工作线程进行。
+`settings.read/save` 使用 `text` 或 `speech` 配置。`settings.probe` 仅用于文本。普通对话通过后，分别验证 JSON 输出和模型对 `ping` 工具的识别，最终一次返回 `{ "chat": true, "json": true, "tools": false }` 这样的结果。后两项独立取值，`false` 表示本次未验证。对话失败或探测超时返回错误。客户端只展示本次结果，不解析服务商文案。
+
+私有 fd 3 使用独立双向管道，逐行 JSON 限 64 KiB，按 `instanceId`、请求 ID、用途、服务地址与版本核对。新密钥引用单次有效 15 秒。`speech.begin` 声明 UUID 与原始总字节数，`speech.chunk` 从 0 连续编号，每块最多 512 KiB 原始音频，`speech.transcribe` 只消费完整录音。120 秒未提交则清理。`operation.cancel` 按请求 ID 取消探测、上传或转写。资料文件由主进程写入受限中转文件，解析在工作线程进行。
 
 `task.start` 受理 `answer.grade`、`cards.generate` 和 `interview`。批改与资料制卡同类替换、异类并行。面试按会话互斥，新请求不会顶掉同场的在途运行。`task.event` 中状态事件的 `seq` 从 1 开始。桌面忽略重复通知，发现跳号或收到终态时查询 `task.status`。正式批改反馈仅随完成状态回传。保留当前实例最近 64 个终态，重启即清空。`task.cancel` 撤销提交资格后中断执行。恢复备份会清掉旧反馈，保留本次取消的回执。
 

@@ -86,6 +86,21 @@ input, textarea, select { width: 100%; background: var(--canvas); padding: 9px 1
 footer { display: flex; justify-content: flex-end; gap: 9px; }
 .danger, [role=alert] { color: light-dark(#b63128, #ffa8a1); margin-right: auto; }
 dialog p { overflow-wrap: anywhere; }
+.probe-status, .probe-results span { display: flex; align-items: center; gap: 6px; }
+.probe-status { font-size: 13px; font-weight: 500; }
+.probe-status svg { flex: none; }
+.probe-results { justify-content: space-between; flex-wrap: wrap; }
+.probe-results span { white-space: nowrap; }
+.probe-results i { width: 1px; height: 12px; background: var(--line); }
+.probe-ok { color: light-dark(#107548, #74e6b1); --signal: light-dark(#13915a, #54db98); }
+.probe-unverified { color: light-dark(#905506, #ffcd82); --signal: light-dark(#b36b08, #ffc36a); }
+.probe-results svg, .probe-status.danger svg { stroke: var(--paper); stroke-width: 2.6; }
+.probe-status svg circle { fill: var(--signal, currentColor); stroke: none; }
+@media (max-width: 464px) {
+  .probe-results { font-size: 12px; }
+  .probe-results span { gap: 4px; }
+  .probe-results i { display: none; }
+}
 dialog.wide { width: min(560px, 92vw); max-height: 94vh; }
 textarea { resize: vertical; min-height: 64px; }
 .study { max-width: 660px; margin: 0 auto; }
