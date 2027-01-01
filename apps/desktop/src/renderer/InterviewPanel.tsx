@@ -7,6 +7,7 @@ import { DirectionEditor } from './DirectionEditor'
 import { useInterview } from './useInterview'
 import { InterviewRecord } from './InterviewRecord'
 import { InterviewReport } from './InterviewReport'
+import { VoiceInput } from './VoiceInput'
 import './interview.css'
 
 interface Props extends Consent {
@@ -66,8 +67,37 @@ function NextQuestion({ session, ui, disabled }: Controls & { session: Interview
   </>
 }
 
+function InterviewVoice({ setBusy, append }: {
+  setBusy: (busy: boolean) => void
+  append: (text: string) => void
+}) {
+  const settings = useView(state => state.settingsOpen)
+  const [service, setService] = useState<string>()
+  useEffect(() => {
+    if (settings) {
+      setService(undefined)
+      return
+    }
+    let active = true
+    void window.remna.settings('speech').then(({ base, model }) => {
+      if (active) setService(base && model ? model + ' · ' + base : '')
+    }).catch(() => { if (active) setService('') })
+    return () => { active = false }
+  }, [settings])
+  if (settings || service === undefined) return null
+  if (!service) return <div className="row setup-note">
+    <small>可以直接打字，也可配置语音输入。</small>
+    <button onClick={() => useView.setState({ settingsOpen: 'speech' })}>配置语音服务</button>
+  </div>
+  return <div>
+    <VoiceInput disabled={false} explicitUpload setBusy={setBusy} append={append} />
+    <small>转写时录音将发给 {service}。每次最多 5 分钟，文字可编辑，提交后才记入面试。</small>
+  </div>
+}
+
 function Questions({ session, disabled, ui, dirty }: SessionProps) {
   const [answer, setAnswer] = useState('')
+  const [recording, setRecording] = useState(false)
   const [discard, setDiscard] = useState<'skip' | 'stop'>()
   const { turns, remaining, grantId, sessionId, interviewId, phase } = session
   const last = turns.at(-1)
@@ -76,8 +106,10 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
   useEffect(() => {
     setAnswer('')
     setDiscard(undefined)
-    dirty(false)
-  }, [current?.turnId, dirty])
+  }, [current?.turnId])
+  useEffect(() => { dirty(recording || !!answer.trim()) }, [answer, recording, dirty])
+  const overLimit = answer.length > 4000
+  const canSubmit = !!answer.trim() && !overLimit && !recording && !disabled
   const focuses = [...new Set(turns.map(turn => turn.focus))]
 
   function skipOrStop(action: 'skip' | 'stop') {
@@ -100,13 +132,16 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
         <small>尚未提交，仅在本窗口保留</small>
         <p>{answer}</p>
       </div>}
-      {grantId && <textarea aria-label="面试回答" rows={4} maxLength={4000}
+      {grantId && <textarea aria-label="面试回答" rows={4} maxLength={overLimit ? undefined : 4000}
         value={answer} placeholder="用自己的话解释，尽量结合具体实现…" disabled={disabled}
         onChange={event => {
           setAnswer(event.target.value)
-          dirty(!!event.target.value.trim())
           setDiscard(undefined)
         }} />}
+      {overLimit && <small role="alert">当前 {answer.length} 字，请精简至 4000 字以内再提交。</small>}
+      {grantId && !discard && !disabled &&
+        <InterviewVoice key={[sessionId, interviewId, current.turnId, grantId].join('/')} setBusy={setRecording}
+          append={text => setAnswer(previous => previous ? previous + ' ' + text : text)} />}
     </div>}
     {grantId && !!remaining && <DirectionEditor key={grantId} sessionId={sessionId} interviewId={interviewId} grantId={grantId}
       completed={session.revision} started={ui.started} prepared={ui.pending === 'next' && ui.progress?.completed === 1} />}
@@ -117,11 +152,11 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
         <button onClick={() => setDiscard(undefined)}>继续编辑</button>
         <button disabled={disabled} onClick={() => skipOrStop(discard)}>{discard === 'skip' ? '放弃并跳过' : '放弃并结束提问'}</button>
       </div> : <footer>
-        <button className="quiet mr-auto" disabled={disabled} onClick={() => skipOrStop('stop')}>结束提问</button>
-        <button disabled={disabled} onClick={() => skipOrStop('skip')}>跳过这题</button>
-        <button disabled={!answer.trim() || disabled} className={remaining ? 'outline-btn' : 'primary'}
+        <button className="quiet mr-auto" disabled={disabled || recording} onClick={() => skipOrStop('stop')}>结束提问</button>
+        <button disabled={disabled || recording} onClick={() => skipOrStop('skip')}>跳过这题</button>
+        <button disabled={!canSubmit} className={remaining ? 'outline-btn' : 'primary'}
           onClick={() => ui.command({ action: 'answer', turnId: current.turnId, text: answer, finish: true })}>提交并结束</button>
-        {!!remaining && <button className="primary" disabled={!answer.trim() || disabled}
+        {!!remaining && <button className="primary" disabled={!canSubmit}
           onClick={() => ui.command({ action: 'answer', turnId: current.turnId, text: answer, finish: false }, true)}>提交并继续</button>}
       </footer>}
     </>}

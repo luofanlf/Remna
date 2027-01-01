@@ -159,7 +159,7 @@ export function ImportDialog({ close }: { close: () => void }) {
         <button onClick={() => exit(discard, true)}>放弃并离开</button>
       </div>}
       {projectMode ? <InterviewPanel endpoint={endpoint} workspace={workspace} picker={picker}
-        selecting={busy} release={release} onDirty={setDirty} /> : pending ? <>
+        selecting={busy || !!discard} release={release} onDirty={setDirty} /> : pending ? <>
         <small>PDF 提取预览 · 共 {pending.preview.total} 段</small>
         <div className="source">
           {pending.preview.sample.map((part, index) => <section key={index}>
