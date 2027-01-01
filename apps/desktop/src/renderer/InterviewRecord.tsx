@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react'
-import type { Evidence, InterviewSource, Report, Turn } from '../shared/interview'
+import type { Evidence, EvidenceRequest, InterviewSource, Report, Turn } from '../shared/interview'
 import type { Reference } from '../shared/library'
 
 const verdict = { correct: '答对', partial: '有遗漏', incorrect: '存在误解', unverified: '无法核实' }
 
-function EvidenceView({ sessionId, id, number }: { sessionId: string; id: string; number: number }) {
+function EvidenceView({ number, ...query }: EvidenceRequest & { number: number }) {
   const [source, setSource] = useState<Evidence>()
   const [error, setError] = useState(false)
   async function read() {
     if (source) return
     setError(false)
-    try { setSource(await window.remna.interviewEvidence(sessionId, id)) }
+    try { setSource(await window.remna.interviewEvidence(query)) }
     catch { setError(true) }
   }
   const path = source?.arguments.path
@@ -34,12 +34,13 @@ function EvidenceView({ sessionId, id, number }: { sessionId: string; id: string
 
 interface RecordProps {
   sessionId: string
+  interviewId: string
   turns: Turn[]
   items?: Report['items']
   showEvidence?: boolean
 }
 
-export function InterviewRecord({ sessionId, turns, items = [], showEvidence = true }: RecordProps) {
+export function InterviewRecord({ sessionId, interviewId, turns, items = [], showEvidence = true }: RecordProps) {
   return <div className="project-record">
     {turns.map(turn => {
       const item = items.find(entry => entry.turnId === turn.turnId)
@@ -58,7 +59,8 @@ export function InterviewRecord({ sessionId, turns, items = [], showEvidence = t
             <small>参考回答</small><p>{item.referenceAnswer}</p>
           </div>}
         </>}
-        {showEvidence && sources.map((id, index) => <EvidenceView key={id} sessionId={sessionId} id={id} number={index + 1} />)}
+        {showEvidence && sources.map((id, index) => <EvidenceView key={interviewId + id}
+          sessionId={sessionId} interviewId={interviewId} evidenceId={id} number={index + 1} />)}
       </section>
     })}
   </div>
@@ -80,6 +82,6 @@ export function CardInterviewSource({ card }: { card: Reference }) {
   return <details className="project">
     <summary className="quiet">面试来源 · {source.topic} · 第 {source.version} 版复盘</summary>
     {source.stale && <small>卡片已编辑，以下记录对应最初入库的版本。</small>}
-    <InterviewRecord sessionId={source.sessionId} turns={source.turns} items={source.items} />
+    <InterviewRecord sessionId={source.sessionId} interviewId={source.interviewId} turns={source.turns} items={source.items} />
   </details>
 }

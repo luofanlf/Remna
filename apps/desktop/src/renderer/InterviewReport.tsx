@@ -36,7 +36,7 @@ function Points({ session, report, ui, disabled, reviewDrafts }: Props & { repor
     </label>)}
     {!!chosen.length && <>
       <small>本批将把已选 {chosen.length} 个知识点、以下问答、相关评价及依据发给 {session.service}。每批最多 10 张，可能计费。</small>
-      <InterviewRecord sessionId={session.sessionId} turns={turns} items={report.items} />
+      <InterviewRecord sessionId={session.sessionId} interviewId={session.interviewId} turns={turns} items={report.items} />
     </>}
     {canGenerate && <footer className="project-footer">
       <small>{chosen.length ? '草稿经你确认后才加入卡库。' : '勾选想做成闪卡的知识点。'}</small>
@@ -47,7 +47,7 @@ function Points({ session, report, ui, disabled, reviewDrafts }: Props & { repor
 
 export function InterviewReport({ session, ui, disabled, modified, dirty }:
   Props & { modified: boolean; dirty: (value: boolean) => void }) {
-  const { turns, sessionId, partial, report, batch, batches } = session
+  const { turns, sessionId, interviewId, partial, report, batch, batches } = session
   const [drafts, setDrafts] = useState(false)
   const answered = turns.filter(turn => turn.answer !== null)
   const skipped = turns.filter(turn => turn.skipped)
@@ -71,7 +71,7 @@ export function InterviewReport({ session, ui, disabled, modified, dirty }:
     </div>
     {showDrafts ? <>
       {batches.length > 1 && <label>制卡批次<select value={batch.id} disabled={disabled || modified}
-        onChange={event => ui.open({ sessionId, batchId: event.target.value })}>
+        onChange={event => ui.open({ sessionId, interviewId, batchId: event.target.value })}>
         {batches.map((entry, index) => <option key={entry.id} value={entry.id}>
           第 {batches.length - index} 批 · 复盘第 {entry.version} 版 · 待审 {entry.pending} 张
         </option>)}
@@ -87,23 +87,24 @@ export function InterviewReport({ session, ui, disabled, modified, dirty }:
             .join('、')} 题。</p>
         <details><summary>查看已完成部分</summary>
           <p>{partial.summary}</p>
-          <InterviewRecord sessionId={sessionId} turns={turns.filter(t => partial.coveredTurnIds.includes(t.turnId))}
+          <InterviewRecord sessionId={sessionId} interviewId={interviewId}
+            turns={turns.filter(t => partial.coveredTurnIds.includes(t.turnId))}
             items={partial.items} />
         </details>
       </div>}
       {canReview && (!report || partial) && generate}
       {report && <>
         {session.reports.length > 1 && <label>复盘版本<select value={report.reportId} disabled={disabled}
-          onChange={event => ui.open({ sessionId, reportId: event.target.value })}>
+          onChange={event => ui.open({ sessionId, interviewId, reportId: event.target.value })}>
           {session.reports.map(({ id, version }) => <option value={id} key={id}>第 {version} 版</option>)}
         </select></label>}
         <div className="project-note"><small>整场复盘 · 第 {report.version} 版</small><p>{report.summary}</p></div>
       </>}
-      {!!turns.length && <details open={!report || undefined} key={report?.reportId ?? 'questions'}>
+      {!!turns.length && <details open={!report || undefined} key={'record-' + (report?.reportId ?? 'questions')}>
         <summary>{report ? '逐题评价与原始问答' : '原始问答记录'}</summary>
-        <InterviewRecord sessionId={sessionId} turns={turns} items={report?.items} />
+        <InterviewRecord sessionId={sessionId} interviewId={interviewId} turns={turns} items={report?.items} />
       </details>}
-      {report && <Points key={report.reportId} session={session} ui={ui} report={report}
+      {report && <Points key={'points-' + report.reportId} session={session} ui={ui} report={report}
         disabled={disabled} reviewDrafts={() => setDrafts(true)} />}
       {canReview && report && !partial && <details>
         <summary>需要再复盘一次？</summary>

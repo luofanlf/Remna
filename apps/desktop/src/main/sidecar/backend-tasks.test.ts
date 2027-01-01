@@ -156,9 +156,9 @@ expect("shutdown", None)
 
 test('面试复盘通过同一任务协议汇报进度和预算错误，不附带问答正文', async () => {
   const task: Task = { version: 1, method: 'interview', sessionId: randomUUID(), grantId: randomUUID(),
-    action: 'review', expectedRevision: 9, taskId: randomUUID() }
+    action: 'review', interviewId: randomUUID(), expectedRevision: 9, taskId: randomUUID() }
   const backend = await startBackend(scripted(`
-assert set(task) == {"instanceId", "taskId", "kind", "action", "sessionId", "grantId", "expectedRevision"}
+assert set(task) == {"instanceId", "taskId", "kind", "action", "sessionId", "interviewId", "grantId", "expectedRevision"}
 assert task["kind"] == "interview" and task["action"] == "review"
 event(seq=1, type="started")
 event(seq=2, type="progress", completed=1, total=3)
@@ -172,6 +172,28 @@ expect("shutdown", None)
       .toMatchObject({ type: 'failed', message: expect.stringContaining('材料超出') })
     const id = { version: 1, method: 'interview', taskId: task.taskId }
     expect(updates).toEqual([{ ...id, type: 'started' }, { ...id, type: 'progress', completed: 1, total: 3 }])
+  } finally { await backend.close() }
+})
+
+test('出题时只传已选范围的指纹与摘要许可，区分整理阶段与开始出题', async () => {
+  const task: Task = { version: 1, method: 'interview', sessionId: randomUUID(), interviewId: randomUUID(),
+    grantId: randomUUID(), action: 'next', expectedRevision: 9, taskId: randomUUID(),
+    history: { fingerprint: 'a'.repeat(64), summarize: true } }
+  const backend = await startBackend(scripted(`
+assert task["sessionId"] == "${task.sessionId}" and task["interviewId"] == "${task.interviewId}"
+assert task["history"] == {"fingerprint": "a"*64, "summarize": True}
+event(seq=1, type="started")
+event(seq=2, type="progress", completed=0, total=1)
+event(seq=3, type="progress", completed=1, total=1)
+event(seq=4, type="completed")
+expect("task.status", dict(identity, seq=4, type="completed"))
+expect("shutdown", None)
+`), dataDir)
+  try {
+    const updates: TaskUpdate[] = []
+    expect(await backend.runTask(task, update => updates.push(update))).toMatchObject({ type: 'completed' })
+    expect(updates).toMatchObject([{ type: 'started' }, { type: 'progress', completed: 0, total: 1 },
+      { type: 'progress', completed: 1, total: 1 }])
   } finally { await backend.close() }
 })
 

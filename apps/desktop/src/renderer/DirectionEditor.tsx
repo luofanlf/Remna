@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { SteeringState, SteeringTarget } from '../shared/tasks'
 
-export function DirectionEditor({ completed, started, ...target }: SteeringTarget & { completed: number; started?: boolean }) {
+export function DirectionEditor({ completed, started, prepared, ...target }:
+  SteeringTarget & { completed: number; started?: boolean; prepared?: boolean }) {
   const interview = 'sessionId' in target
   const identity = interview ? target.grantId : target.taskId
   const [state, setState] = useState<SteeringState>()
@@ -22,7 +23,7 @@ export function DirectionEditor({ completed, started, ...target }: SteeringTarge
       if (current) setMessage('无法读取当前方向')
     })
     return () => { current = false }
-  }, [identity, completed, started, retry])
+  }, [identity, completed, started, prepared, retry])
 
   async function submit(instruction: string | null) {
     if (!state?.nextSection || sending) return

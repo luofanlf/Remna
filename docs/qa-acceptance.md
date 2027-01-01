@@ -152,7 +152,7 @@ env -u ELECTRON_RUN_AS_NODE REMNA_BACKGROUND=0 "$APP/Contents/MacOS/Remna" --use
 
 **跨阶段复验。** 同一会话跑三道题、一份报告和一批草稿。中途撤权、断线、重复点击或重启，检查不重放外发、不丢原答、缺批不发布完整报告。新报告不能悄悄更换旧草稿的来源。核对 SQLite 升级回滚、会话删除和 Remna/1 恢复边界。确认前卡库与学习日志均不变。
 
-### M12 跨场验收样例（实施后复跑）
+### M12 跨场验收样例
 
 在同一合成项目内让 A、B、C 三场的第 1 题各有不同标记。记录模拟服务收到的每一次请求、工具定义与调用数，同步核对本机消息编号、报告覆盖、回执和卡片来源。只用临时合成内容比较，不向日志写入真实材料。
 
@@ -162,6 +162,8 @@ env -u ELECTRON_RUN_AS_NODE REMNA_BACKGROUND=0 "$APP/Contents/MacOS/Remna" --use
 4. **更换会话和恢复。** 同项目另开会话，三场历史和读取权均不可见。回到原会话确认授权，撤销或重启不自动再问。比较压缩前后原始消息和工具参数、返回逐条不变。恢复备份失败时本机记录保留，成功后旧场次和摘要不可查，备份中的正式卡可复习。全程不改变已有 FSRS 排期。
 
 ### 复跑入口
+
+**M12 复跑。** [多场与压缩专项](../apps/agent/test_compaction.py)覆盖原答、预算、模型精简、取消和清理。[迁移回归](../apps/agent/test_storage.py)覆盖 v8 升级与回滚。下方桌面用例还验证同会话再练、选择旧考点、切场不残留、清摘要和同目录新会话。
 
 **M11 复跑。** [后台端到端](../tests/interview.spec.ts)使用隔离资料库、临时项目与回环 SSE 服务，贯穿暂停重启、追问、复盘、选点、草稿确认和卡背回查。可运行 `REMNA_BACKGROUND=1 pnpm e2e tests/interview.spec.ts`。后端的[业务回归](../apps/agent/test_interviews.py)和[升级回滚](../apps/agent/test_storage.py)随 `pnpm test:backend` 执行。模拟回答验证请求范围、校验规则和状态变化，无法证明实际模型判断准确。
 

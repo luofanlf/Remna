@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Interview, InterviewCommand, InterviewQuery } from '../shared/interview'
+import type { HistoryConsent, Interview, InterviewCommand, InterviewQuery } from '../shared/interview'
 import { refresh, useView } from './store'
 
-type Local<T> = T extends unknown ? Omit<T, 'operationId' | 'sessionId' | 'expectedRevision'> : never
+type Local<T> = T extends unknown ? Omit<T, 'operationId' | 'sessionId' | 'interviewId' | 'expectedRevision'> : never
 type Command = Local<InterviewCommand>
-type Request = { action: 'next' | 'review' } |
+type Request = { action: 'next'; history?: HistoryConsent } | { action: 'review' } |
   { action: 'cards'; reportId: string; reportVersion: number; pointIds: string[] }
 type Pending = Request['action'] | 'saving' | 'loading'
 
@@ -18,7 +18,7 @@ export function useInterview(release: () => Promise<void>) {
   const backend = useView(state => state.backend)
   const [session, setSession] = useState<Interview>()
   const [pending, setPending] = useState<Pending>()
-  const [progress, setProgress] = useState('')
+  const [progress, setProgress] = useState<{ completed: number; total: number }>()
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [recover, setRecover] = useState<InterviewQuery>()
@@ -32,7 +32,8 @@ export function useInterview(release: () => Promise<void>) {
     if (backend === 'ready') {
       if (current.current) void open(current.current)
     } else {
-      setSession(old => old && { ...old, paused: old.phase !== 'ended', grantId: null })
+      setSession(old => old && { ...old, paused: old.phase !== 'ended', grantId: null,
+        context: { sources: [], fingerprint: '', canSummarize: false } })
       setStarted(false)
       setPending(undefined)
       locked.current = false
@@ -48,7 +49,7 @@ export function useInterview(release: () => Promise<void>) {
   function reset() {
     setError('')
     setNotice('')
-    setProgress('')
+    setProgress(undefined)
     setRecover(undefined)
   }
 
@@ -59,7 +60,7 @@ export function useInterview(release: () => Promise<void>) {
   } = {}) {
     if (locked.current || backend !== 'ready') return
     const { command, askNext, request } = options
-    const { sessionId } = query
+    const { sessionId, interviewId } = query
     const token = ++sequence.current
     const valid = () => token === sequence.current
     locked.current = true
@@ -78,9 +79,9 @@ export function useInterview(release: () => Promise<void>) {
     try {
       let snapshot = session
       if (command) {
-        const receipt = await window.remna.interviewCommand({
-          ...command, sessionId, expectedRevision: session?.revision ?? 0, operationId: crypto.randomUUID()
-        })
+        const operation = { sessionId, expectedRevision: session?.revision ?? 0, operationId: crypto.randomUUID() }
+        const receipt = await window.remna.interviewCommand(command.action === 'create'
+          ? { ...operation, ...command } : { ...operation, interviewId, ...command })
         if (command.action === 'accept') await refresh().catch(() => {
           if (valid()) setError('已入库，请重新打开卡库以刷新列表')
         })
@@ -90,33 +91,39 @@ export function useInterview(release: () => Promise<void>) {
         if (command.action === 'delete') {
           current.current = undefined
           setSession(undefined)
-          setNotice('已删除本机面试记录，已入库的卡片仍然保留。')
+          setNotice('已删除整个会话，已入库的卡片仍然保留。')
           return true
         }
-        snapshot = await read()
+        // A new interview shares a session, but never carries over the old batch,
+        // grant, history selection or draft/report view.
+        if (command.action === 'again') current.current = { sessionId, interviewId: command.newInterviewId }
+        snapshot = await read(current.current)
         if (!snapshot || snapshot.revision !== receipt.revision) return
         if (command.action === 'accept') setNotice('已入库 ' + command.items.length + ' 张，可在今日复习中查看。')
         if (command.action === 'edit') setNotice('修改已保存，重复提示已更新。')
+        if (command.action === 'clearSummaries') setNotice('已清除本会话的摘要，原始问答、复盘和草稿均保留。')
       } else if (!request) {
         return !!await read()
       }
       const next = askNext && snapshot?.phase === 'next'
       if (!next && !request) return true
+      // Wait for the user to choose the scope for this question only.
+      if (next && snapshot?.context.sources.length) return true
       if (snapshot?.grantId) {
         const taskId = crypto.randomUUID()
         active.current = taskId
         const action = request ?? { action: 'next' } as const
         setPending(action.action)
         const result = await window.remna.runTask({
-          ...action, method: 'interview', taskId, sessionId, version: 1,
+          ...action, method: 'interview', taskId, sessionId, interviewId, version: 1,
           expectedRevision: snapshot.revision, grantId: snapshot.grantId
         }, update => {
           if (!valid() || update.taskId !== active.current || update.method !== 'interview') return
           if (update.type === 'started') setStarted(true)
-          if (update.type === 'progress') setProgress(update.completed + ' / ' + update.total)
+          if (update.type === 'progress') setProgress({ completed: update.completed, total: update.total })
         })
         if (!valid()) return
-        await read({ sessionId })
+        await read({ sessionId, interviewId })
         if (!valid()) return
         if (result.type === 'failed') setError(result.message)
         else if (result.type === 'cancelled') setNotice('已停止，请核对已保存的进度。')
@@ -130,9 +137,9 @@ export function useInterview(release: () => Promise<void>) {
         ? '恢复失败，请重新选择原来的项目文件夹，并核对模型设置。'
         : failure(err))
       try {
-        await read()
+        await read(current.current)
       } catch {
-        if (valid()) setRecover(query)
+        if (valid()) setRecover(current.current)
       }
     } finally {
       if (valid()) {
@@ -198,11 +205,12 @@ export function useInterview(release: () => Promise<void>) {
   function command(value: Command, askNext = false) {
     const sessionId = session?.sessionId ?? crypto.randomUUID()
     const batchId = session?.batch?.id
-    return perform({ sessionId, ...(batchId && { batchId }) }, { command: value, askNext })
+    const interviewId = session?.interviewId ?? sessionId
+    return perform({ sessionId, interviewId, ...(batchId && { batchId }) }, { command: value, askNext })
   }
 
   function run(request: Request) {
-    if (session) return perform({ sessionId: session.sessionId }, { request })
+    if (session) return perform({ sessionId: session.sessionId, interviewId: session.interviewId }, { request })
   }
 
   return { session, pending, started, progress, error, notice, recover, open, command, run, cancel, leave, pause }

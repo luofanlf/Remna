@@ -79,7 +79,8 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   handle('interview:get', async (client, raw) => {
     const query = interviewGet.parse(raw)
     const result = interviewSnapshot.parse(await client.request('interview.get', query))
-    if (query.sessionId !== result.sessionId || (query.batchId && result.batch?.id !== query.batchId) ||
+    if (query.sessionId !== result.sessionId || query.interviewId !== result.interviewId ||
+        (query.batchId && result.batch?.id !== query.batchId) ||
         (query.reportId && result.report?.reportId !== query.reportId)) throw new TaskError('面试记录不匹配')
     return result
   })
@@ -89,13 +90,14 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
     if ('workspaceId' in command && (workspace?.client !== client || workspace.id !== command.workspaceId)) {
       throw new TaskError('请重新选择项目文件夹')
     }
+    if (command.action === 'again' && workspace?.client !== client) throw new TaskError('请重新选择项目并授权')
     writingInterview = true
     try {
       return interviewReceipt.parse(await client.request('interview.command', command, 15_000))
     } finally { writingInterview = false }
   })
-  handle('interview:evidence', async (client, sessionId, evidenceId) => interviewEvidence.parse(
-    await client.request('interview.evidence', evidenceRequest.parse({ sessionId, evidenceId }))))
+  handle('interview:evidence', async (client, raw) => interviewEvidence.parse(
+    await client.request('interview.evidence', evidenceRequest.parse(raw))))
   handle('interview:citation', async (client, raw) => interviewCitation.parse(
     await client.request('interview.citation', reference.strict().parse(raw))))
 

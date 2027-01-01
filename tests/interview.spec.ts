@@ -50,17 +50,21 @@ function scriptedModel() {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     switch (requests.length) {
       case 1:
-      case 4: {
+      case 4:
+      case 8: {
         const path = requests.length === 1 ? 'progress.py' : 'duplicate.py'
         const call = { index: 0, id: path, type: 'function', function: { name: 'read', arguments: JSON.stringify({ path }) } }
         return res.end(event({ tool_calls: [call] }, 'tool_calls') + done)
       }
       case 2:
-      case 5: {
+      case 5:
+      case 9: {
         const tool = request.messages.at(-1)!
         if (tool.role !== 'tool') return res.end(done)
         const id = JSON.parse(tool.content).evidenceId
         evidence.push(id)
+        if (requests.length === 9) return respond({ action: 'ask', question: '第二场如何测试事务回滚？',
+          focus: '回滚', parentTurnId: null, evidenceIds: [id] })
         const first = requests.length === 2
         return respond({ action: 'ask', question: questions[first ? 0 : 2], focus: first ? '进度' : '防重',
           parentTurnId: null, evidenceIds: [id] })
@@ -86,6 +90,8 @@ function scriptedModel() {
           { front, back: correction, pointIds: [point?.pointId], turnIds: ['t1', 't2'], reason: '纠正空段误解。' }
         ] })
       }
+      case 10:
+        return respond({ action: 'finish', reason: '未找到更多依据' })
       default:
         return res.end(done)
     }
@@ -198,6 +204,49 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
         expect(await page.evaluate(async () => (await window.remna.library({ op: 'list' })).cards)).toEqual([])
         await interview.getByRole('button', { name: /^确认入库/ }).click()
         await expect(interview).toContainText('已入库 1 张')
+        await button('在此会话再练一场').click()
+        await interview.getByLabel('面试主题').fill('事务专项练习')
+        await button('确认新场次').click()
+        await expect(interview).toContainText('第 2 场 · 事务专项练习')
+        await expect(interview.getByText('逐题评价与原始问答', { exact: true })).toHaveCount(0)
+        await expect(interview).not.toContainText(answers[1])
+        const history = interview.getByRole('checkbox', { name: /带入已复盘场次的考点/ })
+        await expect(history).not.toBeChecked()
+        await interview.locator('summary').filter({ hasText: '查看可参考' }).click()
+        await expect(interview).toContainText('进度、防重')
+        await history.check()
+        await expect(interview.getByRole('checkbox', { name: /允许额外调用/ })).toHaveCount(0)
+        expect(requests).toHaveLength(7)
+        await page.screenshot({ path: info.outputPath('reviewed-topics.png') })
+        await button('请求首题').click()
+        await expect(interview).toContainText('第二场如何测试事务回滚？')
+        for (const n of [8, 9]) {
+          expect(sent(n)).toContain('previousTopics')
+          for (const text of [...answers, summary, direction, correction, 'save_section_done']) {
+            expect(sent(n)).not.toContain(text)
+          }
+        }
+        await answer.fill('仅第二场可见的原答')
+        await button('提交并结束').click()
+        await button('清除摘要').click()
+        await button('确认清除摘要').click()
+        await expect(interview).toContainText('已清除本会话的摘要')
+        await button('删除整个会话').click()
+        await expect(interview).toContainText('本会话共 2 场面试')
+        await interview.getByRole('alert').getByRole('button', { name: '取消' }).click()
+        await button('返回面试列表').click()
+        await expect(interview.getByRole('button', { name: /第 2 场 · 事务专项练习/ })).toBeVisible()
+        await interview.getByRole('button', { name: new RegExp(topic) }).click()
+        await expect(interview).toContainText('第 1 场')
+        await expect(interview).not.toContainText('仅第二场可见的原答')
+        await button('返回面试列表').click()
+        await button('选择文件夹').click()
+        await interview.getByLabel('面试主题').fill('新会话')
+        await button('确认开始面试').click()
+        await expect(interview).toContainText('未找到更多依据')
+        expect(sent(10)).not.toContain('仅第二场可见的原答')
+        expect(sent(10)).not.toContain(answers[1])
+        expect(JSON.parse(requests[9].messages.at(-1)!.content)).not.toHaveProperty('previousTopics')
         await button('关闭').click()
         // Source links must use the original, local evidence even if the project later changes.
         await writeFile(join(project, 'progress.py'), 'changed_after_review()')
@@ -216,16 +265,19 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
         await page.screenshot({ path: info.outputPath('interview-card.png') })
       } finally { await app.close() }
     }
-    expect(requests).toHaveLength(7)
+    expect(requests).toHaveLength(10)
     expect(requests.map(req => req.messages[0].content.match(/interview\.\w+/)?.[0])).toEqual([
       'interview.next', 'interview.next', 'interview.next', 'interview.next', 'interview.next',
-      'interview.review', 'interview.cards'
+      'interview.review', 'interview.cards', 'interview.next', 'interview.next', 'interview.next'
     ])
     expect(requests.every(request => request.stream)).toBe(true)
     expect(JSON.stringify(requests)).not.toContain(project)
     expect(JSON.stringify(requests)).not.toContain(key)
     const db = new DatabaseSync(join(profile, 'remna.sqlite'), { readOnly: true })
     try {
+      expect(db.prepare('SELECT count(DISTINCT session_id) AS sessions, count(*) AS total FROM interviews').get())
+        .toEqual({ sessions: 2, total: 3 })
+      expect(db.prepare('SELECT count(*) AS n FROM interview_summaries').get()?.n).toBe(0)
       expect(db.prepare('SELECT front, back FROM cards').all()).toEqual([{ front, back: edited }])
       for (const table of ['memory_states', 'practice_logs', 'review_logs']) {
         expect(db.prepare('SELECT count(*) AS n FROM ' + table).get()?.n).toBe(0)
