@@ -1,16 +1,19 @@
+import { InterviewSpace } from './InterviewSpace'
+import { Sidebar, ToggleSidebar } from './Sidebar'
 import { BackupDialog } from './BackupDialog'
 import { ImportDialog } from './ImportDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { dueLabel } from './time'
 import { useState, useEffect } from 'react'
 import { DeckDialog } from './DeckDialog'
-import { Archive, Sparkles, Settings, Pencil, Plus, Folder, Layers, PanelLeft, CalendarCheck, GalleryVerticalEnd } from 'lucide-react'
+import { Archive, Sparkles, Settings, Pencil, Plus, Folder, Layers, CalendarCheck } from 'lucide-react'
 import { CardDialog, type EditCard } from './CardDialog'
 import { Study } from './Study'
 import { change, navigate, orderedCards, refresh, startPractice, useView } from './store'
 
 export function App() {
   const { library, today, deckId, collapsed, practice, selected, backend } = useView()
+  const [interview, setInterview] = useState(false)
   const [backup, setBackup] = useState(false)
   const [importing, setImporting] = useState(false)
   const settings = useView(state => state.settingsOpen)
@@ -60,8 +63,7 @@ export function App() {
   </button>
 
   return <div className="shell">
-    {!collapsed && <aside>
-      <div className="brand"><GalleryVerticalEnd size={21} strokeWidth={2.1} />Remna</div>
+    {interview ? <InterviewSpace showCards={() => setInterview(false)} /> : <Sidebar switchSpace={() => setInterview(true)}>
       <button className="create-ai" onClick={() => setImporting(true)}><Sparkles />AI 制卡</button>
       <nav aria-label="分类">
         <button aria-pressed={!deckId} onClick={() => openScope({ deckId: null })}>
@@ -75,13 +77,13 @@ export function App() {
       </nav>
       <button className="settings" onClick={() => setBackup(true)}><Archive />备份与恢复</button>
       <button className="settings" onClick={() => useView.setState({ settingsOpen: 'text' })}><Settings />模型设置</button>
-    </aside>}
+    </Sidebar>}
     {importing && <ImportDialog close={() => setImporting(false)} />}
     {backup && <BackupDialog close={() => setBackup(false)} />}
     {settings && <SettingsDialog initial={settings} close={() => useView.setState({ settingsOpen: null })} />}
-    <main className={collapsed ? 'collapsed' : ''}>
+    <main hidden={interview} className={collapsed ? 'collapsed' : ''}>
       <header>
-        <button aria-label="切换侧栏" onClick={() => useView.setState({ collapsed: !collapsed })}><PanelLeft /></button>
+        <ToggleSidebar />
         <strong className="truncate">{deck?.name ?? '全部分类'}</strong>
         {deck && <button aria-label="编辑分类" onClick={() => setEditing('edit')}><Pencil /></button>}
         <div className="switch">
@@ -97,7 +99,7 @@ export function App() {
           : error && <div className="row"><p role="alert">{error}</p><button onClick={reload}>刷新卡库</button></div>}
         {selected && rows.some(card => card.id === selected) ? (
           <Study key={(practice ? 'practice' : today ? 'review' : 'browse') + selected}
-            cards={rows} selected={selected} edit={setEditor} />
+            visible={!interview} cards={rows} selected={selected} edit={setEditor} />
         ) : complete && cards.length ? (
           <div className="empty">
             <CalendarCheck />

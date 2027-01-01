@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Deck } from '../shared/library'
 import { change, useView } from './store'
 
-export function DeckDialog({ deck, close }: { deck?: Deck; close: () => void }) {
+export function DeckDialog({ deck, close, onCreated, preserveStudy }: {
+  deck?: Deck
+  close: () => void
+  onCreated?: (id: string) => void
+  preserveStudy?: boolean
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -25,6 +30,12 @@ export function DeckDialog({ deck, close }: { deck?: Deck; close: () => void }) 
         await change({ op: 'deleteDeck', id: deck.id, moveTo })
       } else if (deck) {
         await change({ op: 'renameDeck', id: deck.id, name })
+      } else if (preserveStudy || onCreated) {
+        // Creating a destination from an interview must not switch the study queue.
+        const library = await window.remna.library({ op: 'createDeck', name })
+        useView.setState({ library })
+        const created = library.decks.find(item => item.name === name)
+        if (created) onCreated?.(created.id)
       } else {
         await change({ op: 'createDeck', name })
       }

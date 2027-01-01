@@ -46,10 +46,9 @@ function Points({ session, report, ui, disabled, reviewDrafts }: Props & { repor
   </div>
 }
 
-export function InterviewReport({ session, ui, disabled, modified, dirty }:
-  Props & { modified: boolean; dirty: (value: boolean) => void }) {
+export function InterviewReport({ session, ui, disabled, modified, dirty, drafts, reviewDrafts }:
+  Props & { modified: boolean; dirty: (value: boolean) => void; drafts: boolean; reviewDrafts: () => void }) {
   const { turns, sessionId, interviewId, partial, report, batch, batches } = session
-  const [drafts, setDrafts] = useState(false)
   const answered = turns.filter(turn => turn.answer !== null)
   const skipped = turns.filter(turn => turn.skipped)
   const extras = turns.filter(turn => turn.parentTurnId)
@@ -61,19 +60,16 @@ export function InterviewReport({ session, ui, disabled, modified, dirty }:
   const generate = <div className="grid gap-2">
     <small>复盘会将{partial ? '未完成部分的' : '全部已答题的'}原问答和相关依据发送给 {session.service}。
       {session.imported ? '仅使用已导入的内容。未提供参考资料的题目无法核实，不能制卡。'
-        : '可按需只读「' + session.project + '」补充依据。'}可能分批调用并计费。</small>
+        : '可按需只读本场已授权的' + [session.workspaceName && '代码仓库', session.sourceDeckId && '卡片分类']
+          .filter(Boolean).join('和') + '补充依据。'}可能分批调用并计费。</small>
     <button disabled={disabled} className={report ? 'outline-btn' : 'primary'} onClick={() => ui.run({ action: 'review' })}>
       {partial ? '继续复盘' : report ? '重新生成复盘' : '生成复盘'}
     </button>
   </div>
-  const totalPending = batches.reduce((total, item) => total + item.pending, 0)
   return <>
     <div className="row">
+      <h2>{showDrafts ? '审核闪卡' : '面试复盘'}</h2>
       <small>共 {turns.length} 题（含 {extras.length} 次追问），已答 {answered.length} 题，跳过 {skipped.length} 题</small>
-      {batch && <div className="switch">
-        <button aria-pressed={!drafts} disabled={modified || disabled} onClick={() => setDrafts(false)}>复盘</button>
-        <button aria-pressed={drafts} disabled={disabled} onClick={() => setDrafts(true)}>草稿 {totalPending}</button>
-      </div>}
     </div>
     {!modified && (target || showDrafts) && <div hidden={ui.pending !== 'cards' && !showDrafts}>
       <DraftChecks key={ui.cardsTaskId ?? batch?.id + ':' + session.revision} running={ui.pending === 'cards'} target={target}
@@ -117,7 +113,7 @@ export function InterviewReport({ session, ui, disabled, modified, dirty }:
         <InterviewRecord sessionId={sessionId} interviewId={interviewId} turns={turns} items={report?.items} />
       </details>}
       {report && <Points key={'points-' + report.reportId} session={session} ui={ui} report={report}
-        disabled={disabled} reviewDrafts={() => setDrafts(true)} />}
+        disabled={disabled} reviewDrafts={reviewDrafts} />}
       {canReview && report && !partial && <details>
         <summary>需要再复盘一次？</summary>
         <p>新报告完成后需要重新选择复习点。旧报告、草稿和已入库的卡片都会保留。</p>

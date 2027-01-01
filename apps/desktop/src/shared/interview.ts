@@ -12,21 +12,35 @@ const editable = {
   ...card, front: nonEmpty(4000), back: nonEmpty(20000), deckId: z.uuid()
 }
 const service = { base: z.string().min(1).max(2048), model: z.string().min(1).max(150) }
-const consent = { ...service, workspaceId: z.uuid() }
+const consent = { ...service, workspaceId: z.uuid().optional() }
+const project = { projectId: z.uuid(), projectRevision: revision }
+const projectVersion = { id: z.uuid(), expectedRevision: revision }
+const sources = { workspaceName: z.string().min(1).nullable(), sourceDeckId: z.uuid().nullable() }
+export const interviewProject = z.strictObject({
+  id: z.uuid(), name: z.string().min(1), revision, ...sources, sessionCount: counter
+})
+export const saveInterviewProject = z.strictObject({
+  name: nonEmpty(80).transform(value => value.trim()), sourceDeckId: sources.sourceDeckId,
+  // Omit to keep the binding, null to unlink, or supply a native-picker handle.
+  workspaceId: z.uuid().nullable().optional(),
+  id: projectVersion.id.optional(), expectedRevision: projectVersion.expectedRevision.optional()
+}).refine(value => (value.id === undefined) === (value.expectedRevision === undefined))
+export const deleteInterviewProject = z.strictObject(projectVersion)
 const start = { sessionId: z.uuid(), operationId: z.uuid(), expectedRevision: counter }
 const operation = { ...start, interviewId: z.uuid() }
-const topic = { topic: nonEmpty(500), deckId: z.uuid() }
+const destination = z.union([z.uuid(), z.literal('')])
+const topic = { topic: nonEmpty(500), deckId: destination }
 const pair = z.strictObject({
   question: nonEmpty(800), answer: nonEmpty(4000), reference: nonEmpty(2000).optional()
 })
 export const interviewRelease = z.strictObject({ ...interviewTarget, grantId: z.uuid() })
 export const interviewCommand = z.discriminatedUnion('action', [
-  z.strictObject({ ...start, action: z.literal('create'), ...consent, ...topic }),
-  z.strictObject({ ...start, action: z.literal('import'), ...service, ...topic, expectedRevision: z.literal(0),
+  z.strictObject({ ...start, action: z.literal('create'), ...project, ...consent, ...topic, expectedRevision: z.literal(0) }),
+  z.strictObject({ ...start, action: z.literal('import'), ...project, ...service, ...topic, expectedRevision: z.literal(0),
     pairs: z.array(pair).min(1).max(10) }),
   z.strictObject({ ...operation, action: z.literal('resumeImport'), ...service }),
   z.strictObject({ ...operation, action: z.literal('again'), grantId: z.uuid(), newInterviewId: z.uuid(), ...topic }),
-  z.strictObject({ ...operation, action: z.literal('resume'), ...consent }),
+  z.strictObject({ ...operation, action: z.literal('resume'), ...consent, sourceDeckId: sources.sourceDeckId }),
   z.strictObject({ ...operation, action: z.literal('answer'), turnId: z.string().min(1),
     text: nonEmpty(4000), finish: z.boolean() }),
   z.strictObject({ ...operation, action: z.literal('skip'), turnId: z.string().min(1) }),
@@ -55,12 +69,13 @@ const report = z.strictObject({
   points: z.array(z.strictObject({ pointId: z.string(), title: z.string(), turnIds: ids, reason: z.string() }))
 })
 const draft = z.strictObject({
-  ...editable, reason: z.string(), pointIds: ids, turnIds: ids,
+  ...editable, deckId: destination, reason: z.string(), pointIds: ids, turnIds: ids,
   status: z.enum(['pending', 'rejected', 'accepted']), duplicates: z.array(z.string()), duplicateKey: z.string()
 })
 const batch = z.strictObject({ id: z.uuid(), pointIds: ids, emptyReason: z.string(), drafts: z.array(draft) })
 const version = z.strictObject({ id: z.uuid(), version: revision })
 export const interviewSummary = z.strictObject({
+  ...sources, projectId: project.projectId,
   ...interviewTarget, number: revision, topic: z.string(), project: z.string(), createdAt: counter, imported: z.boolean(),
   phase: z.enum(['next', 'answer', 'review', 'reported', 'ended']), paused: z.boolean()
 })
@@ -73,7 +88,7 @@ const context = z.strictObject({
 export const interviewSnapshot = interviewSummary.extend({
   sessionInfo: z.strictObject({ count: revision, pending: counter, asking: z.boolean(), summaries: counter }),
   context,
-  deckId: z.uuid(), revision, grantId: z.uuid().nullable(), service: z.string(), remaining: counter,
+  deckId: destination, revision, grantId: z.uuid().nullable(), service: z.string(), remaining: counter,
   reason: z.string(), unusedDirection: z.boolean(), truncated: z.boolean(), contextStart: counter.nullable(),
   turns: z.array(turn), report: report.nullable(), partial: report.nullable(),
   batch: batch.nullable(), batchReport: report.nullable(),
@@ -88,6 +103,9 @@ export const interviewCitation = z.strictObject({
   turns: z.array(turn), items: z.array(evaluation)
 }).nullable()
 
+export type InterviewProject = z.infer<typeof interviewProject>
+export type SaveInterviewProject = z.infer<typeof saveInterviewProject>
+export type DeleteInterviewProject = z.infer<typeof deleteInterviewProject>
 export type InterviewQuery = z.infer<typeof interviewGet>
 export type InterviewRelease = z.infer<typeof interviewRelease>
 export type InterviewReceipt = z.infer<typeof interviewReceipt>

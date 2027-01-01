@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { SteeringState, SteeringTarget } from '../shared/tasks'
 
-export function DirectionEditor({ completed, started, prepared, ...target }:
-  SteeringTarget & { completed: number; started?: boolean; prepared?: boolean }) {
+export function DirectionEditor({ completed, started, prepared, onEditing, ...target }:
+  SteeringTarget & { completed: number; started?: boolean; prepared?: boolean; onEditing?: (editing: boolean) => void }) {
   const interview = 'sessionId' in target
   const identity = interview ? target.grantId : target.taskId
   const [state, setState] = useState<SteeringState>()
@@ -10,6 +10,11 @@ export function DirectionEditor({ completed, started, prepared, ...target }:
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState('')
   const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    onEditing?.(edit !== undefined)
+    return () => onEditing?.(false)
+  }, [edit !== undefined, onEditing])
 
   function apply(value: SteeringState) {
     setState(old => old && old.revision > value.revision ? old : value)

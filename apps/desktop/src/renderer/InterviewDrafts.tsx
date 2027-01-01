@@ -53,7 +53,7 @@ export function InterviewDrafts({ session, ui, disabled, dirty }: Props) {
     <div className="row">
       <small>第 {batchReport.version} 版复盘 · 待审核 {pending.length} 张</small>
       {editable && !!pending.length && <button disabled={disabled} onClick={() => setCreating(true)}>新建分类</button>}
-      {creating && <DeckDialog close={() => setCreating(false)} />}
+      {creating && <DeckDialog preserveStudy close={() => setCreating(false)} />}
     </div>
     {batch.emptyReason && <p>{batch.emptyReason}</p>}
     {batch.drafts.map(draft => {
@@ -92,7 +92,7 @@ export function InterviewDrafts({ session, ui, disabled, dirty }: Props) {
           onChange={event => modify({ back: event.target.value })} /></label>
         <label>卡片分类<select value={validDeck ? deckId : ''} disabled={disabled}
           onChange={event => modify({ deckId: event.target.value })}>
-          {!validDeck && <option value="" disabled>原分类已删除，请重新选择</option>}
+          {!validDeck && <option value="" disabled>{deckId ? '原分类已删除，请重新选择' : '请选择存入分类'}</option>}
           {decks.map(deck => <option value={deck.id} key={deck.id}>{deck.name}</option>)}
         </select></label>
         {edit ? <>

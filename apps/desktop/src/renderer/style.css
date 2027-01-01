@@ -236,3 +236,20 @@ summary { cursor: pointer; margin-bottom: 8px; }
 .drafts label.row { justify-content: flex-start; }
 .flash summary { overflow-wrap: anywhere; }
 .import-pane > footer, .import-pane > .primary { position: sticky; bottom: 0; }
+
+/* Keep the previous study answer in memory while the interview space owns navigation. */
+main[hidden] { display: none; }
+aside { flex-shrink: 0; }
+.switch.space-switch {
+  margin: 0 0 15px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  gap: 1px;
+}
+.space-switch button { flex: 1; gap: 6px; padding: 5px 2px; white-space: nowrap; }
+.space-switch button svg { width: 15px; height: 15px; }
+.space-switch button[aria-pressed=true] { color: var(--accent); }
+@media (max-height: 600px) {
+  .brand { padding-block: 42px 9px; }
+  .switch.space-switch, .create-ai { margin-bottom: 7px; }
+  .settings { margin-block: 5px; }
+}

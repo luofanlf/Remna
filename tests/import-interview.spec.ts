@@ -1,16 +1,14 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
+import { configureText, launchInterview } from './interview-app'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 test('核对导入问答、恢复后无工具复盘、按题制卡并独立查重', async ({}, info) => {
-  const desktop = resolve('apps/desktop')
-  const binary = process.env.REMNA_PACKAGED
-  if (!binary) expect(await readFile(join(desktop, 'out/main/index.js'), 'utf8')).toContain('REMNA_BACKGROUND')
   const profile = await mkdtemp(join(tmpdir(), 'remna-paste-'))
   const key = crypto.randomUUID()
   const requests: { messages: { content: string }[]; tools?: unknown[] }[] = []
@@ -44,28 +42,25 @@ test('核对导入问答、恢复后无工具复盘、按题制卡并独立查�
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/v1'
-    const app = await electron.launch({
-      executablePath: binary || join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
-      args: [...(binary ? [] : [desktop]), '--user-data-dir=' + profile, '--use-mock-keychain'],
-      env: { ...process.env, REMNA_BACKGROUND: '1' }
-    })
+    const app = await launchInterview(profile)
     try {
       const page = await app.firstWindow()
       const button = (name: string) => page.getByRole('button', { name, exact: true })
-      await button('模型设置').click()
-      await page.getByLabel('API 地址').fill(base)
-      await page.getByLabel('模型名称').fill('mock-import')
-      await page.getByLabel('API Key').fill(key)
-      await button('保存').click()
+      await configureText(page, base, 'mock-import', key)
       await button('创建第一个分类').click()
       await page.getByLabel('分类名称').fill('面试记录')
       await button('保存').click()
-      await button('AI 制卡').click()
-      await button('项目面试').click()
-      await button('导入已有问答').click()
-      const panel = page.getByRole('dialog', { name: 'AI 制卡' })
-      await expect(button('选择文件夹')).toHaveCount(0)
+      await button('AI 面试').click()
+      const panel = page.getByRole('main', { name: 'AI 面试' })
+      await panel.getByLabel('项目名称').fill('线下面试')
+      await button('创建项目').click()
+      await panel.getByRole('button', { name: '新建会话', exact: true }).click()
       await panel.getByLabel('面试主题').fill(topic)
+      await expect(button('确认开始面试')).toBeDisabled()
+      await button('导入已有问答').click()
+      await expect(button('选择文件夹')).toHaveCount(0)
+      await expect(panel.getByLabel('面试主题')).toHaveValue(topic)
+      await panel.getByLabel('目标分类').selectOption({ label: '面试记录' })
       await panel.getByLabel('粘贴问答').fill('问：未经核对的回答\n答：中断后怎么恢复？\n参考：' + reference +
         '\n问：开启持久化了吗？\n答：' + privateAnswer)
       await button('核对问答').click()
@@ -116,7 +111,7 @@ test('核对导入问答、恢复后无工具复盘、按题制卡并独立查�
       await button('拒绝这张').last().click()
       await button('确认入库 1 张').click()
       await expect(panel).toContainText('已入库 1 张')
-      await button('关闭').click()
+      await button('闪卡').click()
       await button('全部卡片 1').click()
       await page.getByText('如何记录进度', { exact: true }).click()
       await button('查看背面').click()

@@ -7,7 +7,8 @@ import { useView } from './store'
 
 interface Props extends Controls {
   endpoint: Consent['endpoint']
-  workspace: Consent['workspace']
+  workspace: Consent['directory']['workspace']
+  project: Consent['project']
   topic: string
   deckId: string
   children: ReactNode
@@ -20,14 +21,14 @@ function valid({ question, answer, reference }: ImportedPair) {
     (!reference || reference.length <= 2000)
 }
 
-export function InterviewImport({ ui, endpoint, workspace, disabled, topic, deckId, children, dirty, back }: Props) {
+export function InterviewImport({ ui, endpoint, workspace, project, disabled, topic, deckId, children, dirty, back }: Props) {
   const [raw, setRaw] = useState('')
   const [pairs, setPairs] = useState<ImportedPair[]>()
   const [error, setError] = useState('')
   const [discard, setDiscard] = useState(false)
   const ready = !!endpoint?.base && !!endpoint.model
   const invalid = pairs?.findIndex(pair => !valid(pair)) ?? -1
-  const problem = !topic.trim() ? '请填写面试主题。' : !deckId ? '请选择目标分类。'
+  const problem = !topic.trim() ? '请填写面试主题。'
     : invalid >= 0 ? '请检查第 ' + (invalid + 1) + ' 题的内容。' : ''
   useEffect(() => {
     dirty(!!topic.trim() || !!raw.trim())
@@ -45,7 +46,7 @@ export function InterviewImport({ ui, endpoint, workspace, disabled, topic, deck
 
   function submit() {
     if (!ready || !pairs?.length || problem) return
-    void ui.command({ action: 'import', topic, deckId, ...endpoint,
+    void ui.command({ action: 'import', topic, deckId, ...endpoint, projectId: project.id, projectRevision: project.revision,
       pairs: pairs.map(({ question, answer, reference }) =>
         reference?.trim() ? { question, answer, reference } : { question, answer }) })
   }
@@ -54,7 +55,7 @@ export function InterviewImport({ ui, endpoint, workspace, disabled, topic, deck
     <div className="row">
       <h3>导入已有问答</h3>
       <button className="quiet" disabled={disabled} onClick={() => raw.trim() ? setDiscard(true) : back()}>
-        <ArrowLeft />返回面试列表
+        <ArrowLeft />返回新建会话
       </button>
     </div>
     {discard && <div className="row setup-note" role="alert">
@@ -63,8 +64,8 @@ export function InterviewImport({ ui, endpoint, workspace, disabled, topic, deck
       <button className="danger" onClick={back}>放弃并返回</button>
     </div>}
     <fieldset disabled={disabled || discard} className="grid gap-3">
-      <small>单独建立面试记录，不读取项目目录或其他会话。确认导入时仅保存到本机，点击复盘后才发送。
-        {workspace && '确认后将解除与「' + workspace.name + '」的关联。'}</small>
+      <small>单独建立面试记录，不读取项目目录、卡片或其他会话。确认导入时仅保存到本机，点击复盘后才发送。
+        {workspace && '确认后将释放「' + workspace.name + '」的临时权限。'}</small>
       {children}
       {!pairs ? <>
         <label>粘贴问答<textarea rows={7} value={raw}

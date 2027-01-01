@@ -1,18 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, LoaderCircle, Pause } from 'lucide-react'
+import { ArrowLeft, ClipboardCheck, FolderGit2, Layers, LoaderCircle, MessagesSquare, Sparkles } from 'lucide-react'
 import { Access, type Consent, type Controls } from './InterviewStart'
-import type { Interview } from '../shared/interview'
+import type { Interview, InterviewSummary, Turn } from '../shared/interview'
 import { useView } from './store'
 import { DirectionEditor } from './DirectionEditor'
-import { useInterview } from './useInterview'
-import { InterviewRecord } from './InterviewRecord'
 import { InterviewReport } from './InterviewReport'
 import { VoiceInput } from './VoiceInput'
 import './interview.css'
 
-interface Props extends Consent {
-  selecting: boolean
-  release: () => Promise<void>
+interface Props extends Consent, Controls {
+  rounds: InterviewSummary[]
   onDirty: (dirty: boolean) => void
 }
 
@@ -95,19 +92,37 @@ function InterviewVoice({ setBusy, append }: {
   </div>
 }
 
+function Conversation({ turns }: { turns: Turn[] }) {
+  return <div className="interview-thread">
+    {turns.map((turn, index) => <section key={turn.turnId}>
+      <div className="interview-message">
+        <span className="interviewer"><Sparkles size={16} /></span>
+        <div>
+          <div className="toolbar"><strong>AI 面试官</strong>
+            <small>第 {index + 1} 题{turn.parentTurnId && ' · 追问'}{turn.direction && ' · ' + turn.direction}</small>
+          </div>
+          <p>{turn.question}</p>
+        </div>
+      </div>
+      {turn.answer && <p className="interview-bubble">{turn.answer}</p>}
+      {turn.skipped && <small className="block text-right">已跳过</small>}
+    </section>)}
+  </div>
+}
+
 function Questions({ session, disabled, ui, dirty }: SessionProps) {
   const [answer, setAnswer] = useState('')
   const [recording, setRecording] = useState(false)
+  const [editingDirection, setEditingDirection] = useState(false)
   const [discard, setDiscard] = useState<'skip' | 'stop'>()
   const { turns, remaining, grantId, sessionId, interviewId, phase } = session
   const last = turns.at(-1)
   const current = phase === 'answer' ? last : undefined
-  const prior = current ? turns.slice(0, -1) : turns
   useEffect(() => {
     setAnswer('')
     setDiscard(undefined)
   }, [current?.turnId])
-  useEffect(() => { dirty(recording || !!answer.trim()) }, [answer, recording, dirty])
+  useEffect(() => { dirty(recording || editingDirection || !!answer.trim()) }, [answer, recording, editingDirection, dirty])
   const overLimit = answer.length > 4000
   const canSubmit = !!answer.trim() && !overLimit && !recording && !disabled
   const focuses = [...new Set(turns.map(turn => turn.focus))]
@@ -125,9 +140,8 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
       {!!focuses.length && <small>已问考点 · {focuses.join('、')}</small>}
       {session.truncated && <small>本次仅使用{session.contextStart ? '第 ' + session.contextStart + ' 题起的' : '部分'}上下文，完整记录保留在本机。</small>}
     </div>
-    {current && <div className="grid gap-2">
-      <small>第 {turns.length} 题{current.parentTurnId && ' · 追问'}{current.direction && ' · ' + current.direction}</small>
-      <h2 className="project-question">{current.question}</h2>
+    {!!turns.length && <Conversation turns={turns} />}
+    {current && <div className={grantId ? 'interview-answer grid gap-2' : ''}>
       {!grantId && answer && <div className="project-note">
         <small>尚未提交，仅在本窗口保留</small>
         <p>{answer}</p>
@@ -144,7 +158,7 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
           append={text => setAnswer(previous => previous ? previous + ' ' + text : text)} />}
     </div>}
     {grantId && !!remaining && <DirectionEditor key={grantId} sessionId={sessionId} interviewId={interviewId} grantId={grantId}
-      completed={session.revision} started={ui.started} prepared={ui.pending === 'next' && ui.progress?.completed === 1} />}
+      onEditing={setEditingDirection} completed={session.revision} started={ui.started} prepared={ui.pending === 'next' && ui.progress?.completed === 1} />}
     {grantId && !ui.pending && <>
       {!current ? <NextQuestion key={session.context.fingerprint} ui={ui} disabled={disabled} session={session} />
         : discard ? <div className="row setup-note">
@@ -160,101 +174,105 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
           onClick={() => ui.command({ action: 'answer', turnId: current.turnId, text: answer, finish: false }, true)}>提交并继续</button>}
       </footer>}
     </>}
-    {!!prior.length && <details><summary>已完成的问答 · {prior.length} 题</summary>
-      <InterviewRecord sessionId={sessionId} interviewId={interviewId} turns={prior} showEvidence={false} />
-    </details>}
   </>
 }
 
 const running = { next: '正在出题', review: '正在复盘', cards: '正在生成草稿', loading: '读取本机记录', saving: '保存中' }
 
 const confirmations = {
-  back: '放弃并返回', end: '确认结束会话', delete: '确认删除会话', clearSummaries: '确认清除摘要'
+  end: '确认结束会话', delete: '确认删除会话', clearSummaries: '确认清除摘要'
 }
 type Confirmation = keyof typeof confirmations
 
-function InterviewView({ session, ui, disabled, dirty, ...access }: SessionProps & Consent) {
+function InterviewView({ session, ui, disabled, dirty, rounds, ...access }: SessionProps & Consent & {
+  rounds: InterviewSummary[]
+}) {
   const [confirm, setConfirm] = useState<Confirmation>()
   const [modified, setModified] = useState(false)
   const [again, setAgain] = useState(false)
-  const { sessionInfo, phase, grantId } = session
+  const [tab, setTab] = useState<'interview' | 'review' | 'cards'>()
+  const { sessionInfo, phase, grantId, sessionId, projectId } = session
+  const source = useView(state => state.library.decks.find(deck => deck.id === session.sourceDeckId))
   const asking = phase === 'answer' || phase === 'next'
+  const stage = asking ? 'interview' : tab ?? 'review'
   const ended = phase === 'ended'
   const canEnd = !sessionInfo.asking && !ended
   const controls = { ui, disabled: disabled || !!confirm }
   const affected = '本会话共 ' + sessionInfo.count + ' 场面试，待审草稿 ' + sessionInfo.pending + ' 张。'
-  useEffect(() => { dirty(modified || again) }, [modified, again, dirty])
+  useEffect(() => {
+    dirty(modified || again)
+    return () => dirty(false)
+  }, [modified, again, dirty])
   useEffect(() => {
     if (!asking) setModified(false)
   }, [asking])
 
-  function back() {
-    if (modified || again) return setConfirm('back')
-    void ui.leave()
-  }
-
-  function proceed(action: Confirmation) {
-    setConfirm(undefined)
-    if (action === 'back') void ui.leave()
-    else void ui.command({ action })
-  }
-
+  const totalPending = session.batches.reduce((total, item) => total + item.pending, 0)
+  const locked = controls.disabled || modified || again
   return <>
-    <div>
-      <div className="row">
-        <button className="quiet" disabled={controls.disabled} onClick={back}><ArrowLeft />返回面试列表</button>
-        {grantId && <button className="outline-btn" disabled={controls.disabled && !ui.started}
-          onClick={ui.pause}><Pause />暂停面试</button>}
+    <div className="interview-stages">
+      <div className="toolbar" role="group" aria-label="会话流程">
+        <button disabled={locked} aria-pressed={stage === 'interview'} onClick={() => { if (!asking) setTab('interview') }}>
+          <MessagesSquare />面试
+        </button>
+        <button disabled={locked || asking} aria-pressed={stage === 'review'} onClick={() => setTab('review')}>
+          <ClipboardCheck />复盘
+        </button>
+        <button disabled={locked || !session.batch} aria-pressed={stage === 'cards'} onClick={() => setTab('cards')}>
+          <Layers />制卡{!!totalPending && ' ' + totalPending}
+        </button>
       </div>
-      <h3 className="mt-2">第 {session.number} 场 · {session.topic}</h3>
-      <small>{session.project} · {session.service}</small>
+      {rounds.length > 1 ? <select aria-label="切换场次" disabled={controls.disabled}
+        value={session.interviewId} onChange={event =>
+          access.go({ view: 'session', id: projectId, query: { sessionId, interviewId: event.target.value } })}>
+        {rounds.map(round => <option key={round.interviewId} value={round.interviewId}>
+          第 {round.number} 场 · {round.topic}
+        </option>)}
+      </select> : <small className="truncate">第 {session.number} 场 · {session.topic}</small>}
+    </div>
+    <div className="interview-scope">
+      {session.workspaceName && <span><FolderGit2 />{session.workspaceName}</span>}
+      {session.sourceDeckId && <span><Layers />{source?.name ?? '原分类已删除'}</span>}
+      {session.imported && <span>导入问答</span>}
+      <small className="truncate" title={session.service}>{session.service}</small>
     </div>
     {session.unusedDirection && <small>提问已结束，最后一次调整未应用。</small>}
     {session.paused && <Access {...access} {...controls} />}
     {ended && <strong>会话已结束 · 仅供回看</strong>}
-    {canEnd && !session.imported && grantId && !again && <button className="outline-btn" disabled={controls.disabled || modified}
-      onClick={() => setAgain(true)}>在此会话再练一场</button>}
-    {!asking && sessionInfo.asking && !ended && <small>本会话还有一场正在提问，请返回面试列表继续该场或结束提问。</small>}
+    {canEnd && !session.imported && grantId && !again && <button className="outline-btn justify-self-start"
+      disabled={locked} onClick={() => setAgain(true)}>在此会话再练一场</button>}
+    {!asking && sessionInfo.asking && !ended && <small>本会话还有一场正在提问，请切换到该场继续或结束提问。</small>}
     {again ? <div hidden={!grantId}>
       <Access {...access} {...controls} cancelAgain={() => setAgain(false)} />
     </div> : asking ? <Questions session={session} {...controls} dirty={setModified} />
-      : <InterviewReport session={session} {...controls} modified={modified} dirty={setModified} />}
+      : stage === 'interview' ? <>
+        <Conversation turns={session.turns} />
+        <footer><button disabled={locked} className="primary" onClick={() => setTab('review')}>查看复盘</button></footer>
+      </> : <InterviewReport session={session} {...controls} drafts={stage === 'cards'}
+        reviewDrafts={() => setTab('cards')} modified={modified} dirty={setModified} />}
     {confirm ? <div className="project-note grid gap-2" role="alert">
       <p>{confirm === 'delete' ? affected + '删除后将清除全部问答、工具记录、报告、摘要、草稿与来源链接。已入库的卡片和学习记录会保留。'
         : confirm === 'end' ? affected + '结束后全部场次只可回看，将放弃所有待审草稿。已入库的卡片会保留。'
-        : confirm === 'clearSummaries' ? '清除本会话的 ' + sessionInfo.summaries + ' 份摘要？原始问答、复盘和草稿不变。'
-        : '还有未提交的内容。返回列表后，这些修改会丢失。'}</p>
+        : '清除本会话的 ' + sessionInfo.summaries + ' 份摘要？原始问答、复盘和草稿不变。'}</p>
       <footer><button onClick={() => setConfirm(undefined)}>取消</button>
-        <button className="danger" disabled={disabled} onClick={() => proceed(confirm)}>{confirmations[confirm]}</button>
+        <button className="danger" disabled={disabled} onClick={() => {
+          setConfirm(undefined)
+          void ui.command({ action: confirm })
+        }}>{confirmations[confirm]}</button>
       </footer>
     </div> : !again && <div className="row project-actions">
-      <button disabled={disabled || modified} onClick={() => setConfirm('delete')}>删除整个会话</button>
-      {!ended && sessionInfo.summaries > 0 && <button disabled={disabled || modified}
-        onClick={() => setConfirm('clearSummaries')}>清除摘要</button>}
-      {canEnd && <button disabled={disabled || modified} onClick={() => setConfirm('end')}>结束整个会话</button>}
+      <button disabled={disabled} onClick={() => access.go({ view: 'home', id: projectId })}><ArrowLeft />返回面试列表</button>
+      <button disabled={locked} onClick={() => setConfirm('delete')}>删除整个会话</button>
+      {!ended && sessionInfo.summaries > 0 && <button disabled={locked} onClick={() => setConfirm('clearSummaries')}>清除摘要</button>}
+      {canEnd && <button disabled={locked} onClick={() => setConfirm('end')}>结束整个会话</button>}
     </div>}
   </>
 }
 
-export function InterviewPanel({ selecting, release, onDirty, ...access }: Props) {
-  const ui = useInterview(release)
-  const { session, pending, started, error, notice, progress, recover } = ui
-  const backend = useView(state => state.backend)
-  const disabled = !!pending || selecting || backend !== 'ready'
+export function InterviewPanel({ onDirty, rounds, ui, disabled, ...access }: Props) {
+  const { session, pending, started, progress } = ui
   const controls = { ui, disabled }
-  const retry = recover ?? (session && { sessionId: session.sessionId, interviewId: session.interviewId,
-    ...(session.batch && { batchId: session.batch.id }) })
-  useEffect(() => {
-    if (!session) onDirty(false)
-  }, [session, onDirty])
-
-  return <div className="project grid gap-4">
-    {backend !== 'ready' && <p role="alert">本地后端已断开。请保留未提交的文字，重连后核对记录并重新授权。</p>}
-    {error && <div className="row setup-note">
-      <p role="alert">{error}</p>
-      {retry && <button disabled={disabled} onClick={() => ui.open(retry)}>刷新记录</button>}
-    </div>}
-    {notice && <p className="project-note" role="status">{notice}</p>}
+  return <>
     {pending && <div className="row setup-note">
       <span role="status" className="toolbar"><LoaderCircle size={16} />
         {pending === 'next' && progress?.completed === 0 ? '正在整理考点' : running[pending]}
@@ -263,6 +281,6 @@ export function InterviewPanel({ selecting, release, onDirty, ...access }: Props
       {started && <button onClick={ui.cancel}>停止生成</button>}
     </div>}
     {!session ? <Access {...access} {...controls} onDirty={onDirty} />
-      : <InterviewView key={session.interviewId} session={session} {...controls} {...access} dirty={onDirty} />}
-  </div>
+      : <InterviewView key={session.interviewId} rounds={rounds} session={session} {...controls} {...access} dirty={onDirty} />}
+  </>
 }

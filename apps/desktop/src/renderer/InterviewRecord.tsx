@@ -14,16 +14,20 @@ function EvidenceView({ number, ...query }: EvidenceRequest & { number: number }
     catch { setError(true) }
   }
   const path = source?.arguments.path
-  const pattern = source?.arguments.pattern
+  const card = source?.tool === 'search_cards'
+  const pattern = card ? source.arguments.keyword : source?.arguments.pattern
   const lines = source?.result.items
   return <details className="project-evidence" onToggle={event => {
     if (event.currentTarget.open) void read()
   }}>
     <summary>查看依据 {number}{typeof path === 'string' && ' · ' + path}</summary>
     {error ? <p role="alert">无法读取本机依据，请收起后重试。</p> : source ? <>
-      <small>{new Date(source.createdAt).toLocaleString()} · {source.tool === 'grep' ? '搜索' : '读取'}
-        {typeof pattern === 'string' && '「' + pattern + '」'}</small>
+      <small>{new Date(source.createdAt).toLocaleString()} · {card ? '参考卡片' : source.tool === 'grep' ? '搜索' : '读取'}
+        {typeof pattern === 'string' && !!pattern && '「' + pattern + '」'}</small>
       <pre>{Array.isArray(lines) ? lines.map(line => {
+        if (card && typeof line?.front === 'string' && typeof line.back === 'string') {
+          return '正面 · ' + line.front + '\n背面 · ' + line.back + (line.partial ? ' …（已截取）' : '')
+        }
         if (!line || typeof line !== 'object' || typeof line.text !== 'string') return JSON.stringify(line)
         return (line.path ? line.path + ' ' : '') + line.line + '  ' + line.text + (line.clipped ? ' …' : '')
       }).join('\n') : JSON.stringify(source.result, null, 2)}</pre>

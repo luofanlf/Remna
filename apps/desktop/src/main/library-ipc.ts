@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
-import { evidenceRequest, interviewCitation, interviewCommand, interviewEvidence, interviewGet,
-  interviewList, interviewReceipt, interviewRelease, interviewSnapshot, interviewSummary,
-  type InterviewRelease } from '../shared/interview'
+import { deleteInterviewProject, evidenceRequest, interviewCitation, interviewCommand, interviewEvidence, interviewGet,
+  interviewList, interviewProject, interviewReceipt, interviewRelease, interviewSnapshot, interviewSummary,
+  saveInterviewProject, type InterviewRelease } from '../shared/interview'
 import { reference } from '../shared/library'
 import { steeringCommand, steeringState, steeringTarget, taskSchema } from '../shared/tasks'
 import { duplicateCheck, duplicateResult, followUpCommand, followUpQuery, followUpReceipt } from '../shared/follow-up'
@@ -23,6 +23,7 @@ function description(channel: string, error: unknown) {
   if (error instanceof BackendRpcError) {
     if (error.code === -32004) {
       if (channel === 'configure' || channel === 'probe') return '更换地址后请重新输入密钥，或清除原密钥'
+      if (channel === 'interview:deleteProject') return '仅可删除空项目，请刷新项目后重试'
       if (channel.startsWith('interview:')) return '面试或分类已变化，请核对项目、模型服务和最新记录'
       if (channel === 'preview') return expired
       if (channel === 'answer') return conflict
@@ -47,11 +48,23 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   let generation = 0
   let selecting = false
   let workspace: { client: Backend; id: string } | undefined
-  let imported: { client: Backend; target: InterviewRelease } | undefined
+  let authorization: { client: Backend; target: InterviewRelease; imported: boolean; revision: number } | undefined
 
-  function ownsImport(client: Backend, target: InterviewRelease) {
-    return imported?.client === client && imported.target.sessionId === target.sessionId &&
-      imported.target.interviewId === target.interviewId && imported.target.grantId === target.grantId
+  function authorized(client: Backend, target: InterviewRelease, allowImport = false) {
+    return authorization?.client === client && (allowImport || !authorization.imported) &&
+      authorization.target.sessionId === target.sessionId && authorization.target.interviewId === target.interviewId &&
+      authorization.target.grantId === target.grantId
+  }
+
+  function checkWorkspace(client: Backend, id: string | undefined) {
+    const current = workspace?.client === client ? workspace.id : undefined
+    if (id !== current) throw new TaskError(id ? '请重新选择项目文件夹' : '请先解除项目关联')
+  }
+
+  async function writeInterview<T>(operation: () => Promise<T>) {
+    if (busy || selecting || writingInterview) throw new TaskError('请等待当前操作完成')
+    writingInterview = true
+    try { return await operation() } finally { writingInterview = false }
   }
   type Handler = (client: Backend, ...params: unknown[]) => Promise<unknown>
   function handle(channel: string, handler: Handler) {
@@ -83,6 +96,18 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
       documentId.optional().parse(expectedId))
   })
 
+  handle('interview:projects', async client => z.array(interviewProject).parse(
+    await client.request('interview.projects')))
+  handle('interview:saveProject', (client, raw) => writeInterview(async () => {
+    const params = saveInterviewProject.parse(raw)
+    if (params.workspaceId) checkWorkspace(client, params.workspaceId)
+    const result = interviewProject.parse(await client.request('interview.saveProject', params))
+    if (params.id && params.id !== result.id) throw new TaskError('面试项目不匹配')
+    return result
+  }))
+  handle('interview:deleteProject', (client, raw) => writeInterview(async () => {
+    await client.request('interview.deleteProject', deleteInterviewProject.parse(raw))
+  }))
   handle('interview:list', async (client, offset) => z.array(interviewSummary).parse(
     await client.request('interview.list', interviewList.parse({ offset, limit: 20 }))))
   handle('interview:get', async (client, raw) => {
@@ -93,38 +118,40 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
         (query.reportId && result.report?.reportId !== query.reportId)) throw new TaskError('面试记录不匹配')
     return result
   })
-  handle('interview:command', async (client, raw) => {
+  handle('interview:command', (client, raw) => writeInterview(async () => {
     const command = interviewCommand.parse(raw)
     const source = generation
-    if (busy || selecting || writingInterview) throw new TaskError('请等待当前操作完成')
-    if ((command.action === 'import' || command.action === 'resumeImport') && workspace?.client === client) {
-      throw new TaskError('请先解除项目关联')
-    }
-    if ('workspaceId' in command && (workspace?.client !== client || workspace.id !== command.workspaceId)) {
-      throw new TaskError('请重新选择项目文件夹')
-    }
-    if (command.action === 'again' && workspace?.client !== client) throw new TaskError('请重新选择项目并授权')
-    writingInterview = true
-    try {
-      const receipt = interviewReceipt.parse(await client.request('interview.command', command, 15_000))
-      if (receipt.grantId && (command.action === 'import' || command.action === 'resumeImport')) {
-        const target = { sessionId: command.sessionId, grantId: receipt.grantId,
-          interviewId: command.action === 'import' ? command.sessionId : command.interviewId }
-        // The renderer may disappear while Python is resolving the text service.
-        if (source !== generation || client.stopped) {
-          if (!client.stopped) await client.request('interview.release', target)
-          throw new TaskError('窗口已失效')
-        }
-        imported = { client, target }
+    const imported = command.action === 'import' || command.action === 'resumeImport'
+    const live = command.action === 'create' || command.action === 'resume'
+    if (live || imported) checkWorkspace(client, live ? command.workspaceId : undefined)
+    if (command.action === 'again' && !authorized(client, command)) throw new TaskError('请重新授权本场面试')
+    const receipt = interviewReceipt.parse(await client.request('interview.command', command, 15_000))
+    if (receipt.grantId && (imported || live || command.action === 'again')) {
+      const target = { sessionId: command.sessionId, grantId: receipt.grantId,
+        interviewId: command.action === 'again' ? command.newInterviewId
+          : 'interviewId' in command ? command.interviewId : command.sessionId }
+      // The renderer may disappear while Python is resolving the text service.
+      if (source !== generation || client.stopped) {
+        if (!client.stopped) await client.request('interview.release', target)
+        throw new TaskError('窗口已失效')
       }
-      return receipt
-    } finally { writingInterview = false }
-  })
+      authorization = { client, target, imported, revision: receipt.revision }
+    } else if (authorization?.client === client && authorization.target.sessionId === command.sessionId &&
+        receipt.revision > authorization.revision && ['pause', 'delete', 'end'].includes(command.action)) {
+      // A replayed pause receipt can predate the current grant.
+      authorization = undefined
+      workspace = undefined
+    }
+    return receipt
+  }))
   handle('interview:release', async (client, raw) => {
     const target = interviewRelease.parse(raw)
-    if (!ownsImport(client, target)) return
+    if (!authorized(client, target, true)) return
     await client.request('interview.release', target)
-    if (ownsImport(client, target)) imported = undefined
+    if (authorized(client, target, true)) {
+      authorization = undefined
+      workspace = undefined
+    }
   })
   handle('interview:evidence', async (client, raw) => interviewEvidence.parse(
     await client.request('interview.evidence', evidenceRequest.parse(raw))))
@@ -132,7 +159,7 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
     await client.request('interview.citation', reference.strict().parse(raw))))
 
   handle('workspace:select', async (client, ...args) => {
-    if (args.length || selecting || busy) throw new TaskError('暂时无法选择目录')
+    if (args.length || selecting || busy || writingInterview) throw new TaskError('暂时无法选择目录')
     const source = generation
     selecting = true
     try {
@@ -146,6 +173,7 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
         await client.request('workspace.release', { id: selected.id })
         return null
       }
+      authorization = undefined
       workspace = { client, id: selected.id }
       return selected
     } finally { selecting = false }
@@ -154,7 +182,10 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
     const id = z.uuid().parse(raw)
     if (workspace?.client !== client || workspace.id !== id) return
     await client.request('workspace.release', { id })
-    if (workspace?.id === id) workspace = undefined
+    if (workspace?.client === client && workspace.id === id) {
+      workspace = undefined
+      authorization = undefined
+    }
   })
   handle('backup', async (client, restore) => {
     for (const [id, child] of children) if (child.client !== client) children.delete(id)
@@ -170,7 +201,7 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
     const task = taskSchema.parse(raw)
     const id = task.taskId
     if (task.method === 'interview' && (!client.methods.includes('interview.get') ||
-        (workspace?.client !== client && (task.action === 'next' || !ownsImport(client, task))))) {
+        !authorized(client, task, task.action !== 'next'))) {
       throw new TaskError('请重新授权本场面试', 'state')
     }
     if (busy || tasks.has(id)) throw new TaskError('请先结束当前任务', 'state')
@@ -189,7 +220,7 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   for (const method of ['steering', 'steer'] as const) {
     handle('agent:' + method, async (client, raw) => {
       const params = (method === 'steer' ? steeringCommand : steeringTarget).parse(raw)
-      if ('taskId' in params ? tasks.get(params.taskId)?.client !== client : workspace?.client !== client) {
+      if ('taskId' in params ? tasks.get(params.taskId)?.client !== client : !authorized(client, params)) {
         throw new TaskError('此次任务或授权已结束', 'state')
       }
       return steeringState.parse(await client.request('task.' + method, params))
@@ -254,9 +285,9 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
 
   function revoke() {
     generation++
-    if (imported) {
-      void imported.client.request('interview.release', imported.target).catch(() => {})
-      imported = undefined
+    if (authorization) {
+      void authorization.client.request('interview.release', authorization.target).catch(() => {})
+      authorization = undefined
     }
     if (workspace) {
       void workspace.client.request('workspace.release', { id: workspace.id }).catch(() => {})
