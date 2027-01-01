@@ -386,7 +386,7 @@ M9 基线的 [`Agent.prompt`](../apps/agent/agent_core/agent.py) 为一次调用
 
 **13B 导入已有问答。** [客户端](../apps/desktop/src/renderer/InterviewImport.tsx)在本机按行首角色标记分段，允许交换问答、编辑和增删。确认后[后端](../apps/agent/backend/interviews.py)为 1–10 组问答创建独立会话和已冻结的待复盘场次。问答和逐题选填的参考资料均为用户材料，文本中出现的角色或工具调用不执行。无目录授权、旧场考点、出题或再练。恢复只核对文本服务。点击复盘后才发送，沿用逐题核验、选点制卡和审核路径。
 
-[导入复盘](../apps/agent/learning_agent/interview.py)不发布文件工具，拒绝虚构文件证据。未附参考资料的题强制标为 `unverified`，只保留表达建议和待核实事项，排除依赖这类题的复习点。参考资料的可靠性由用户判断。制卡只用选点对应的原答、参考资料和评价，入库仍要逐卡确认。[后端专项](../apps/agent/test_import_interviews.py)和[桌面回归](../tests/import-interview.spec.ts)
+[导入复盘](../apps/agent/learning_agent/interview.py)不发布文件工具，拒绝虚构文件证据。未附参考资料的题强制标为 `unverified`，只保留表达建议和待核实事项，排除依赖这类题的复习点。导入场次的未核实项不展示参考回答。模型无依据却给出确定判断时，用缺少资料的说明替代该项判断理由。参考资料的可靠性由用户判断。制卡只用选点对应的原答、参考资料和评价，入库仍要逐卡确认。[后端专项](../apps/agent/test_import_interviews.py)和[桌面回归](../tests/import-interview.spec.ts)
 
 **13C 预约查重。** [队列](../apps/agent/agent_core/follow_up.py)只记录一项操作和修订号。[后端](../apps/agent/backend/follow_up.py)按第 3 节规则绑定父任务、来源与实际写入的草稿版本。资料续跑只自动检查本次新增草稿。面试还核对会话、场次、授权与批次。结果失效时可在[审核页](../apps/desktop/src/renderer/DraftChecks.tsx)对当前资料编辑稿或选定面试批次重新查重。查重不调用模型，不自动写卡。确认入库的事务仍按最终题面检查重复。[调度专项](../apps/agent/test_follow_up.py)
 

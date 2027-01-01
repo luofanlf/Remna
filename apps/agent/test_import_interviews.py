@@ -77,6 +77,10 @@ class ImportTest(InterviewCase):
         sent = decode(self.requests[-1].messages[-1].content)["turns"]
         self.assertEqual(sent[1]["answer"], self.pairs[1]["answer"])
         self.assertEqual([it["verdict"] for it in s["report"]["items"]], ["partial", "unverified"])
+        verified, unsupported = s["report"]["items"]
+        self.assertEqual(verified["referenceAnswer"], "参考 1")
+        self.assertEqual(unsupported["referenceAnswer"], "")
+        self.assertIn("未提供参考资料", unsupported["reason"])
         self.assertEqual([p["turnIds"] for p in s["report"]["points"]], [["t1"]])
         with self.assertRaises(Failure):
             await self.cards(s, {}, ids=["p2"])
@@ -90,6 +94,16 @@ class ImportTest(InterviewCase):
         source = await self.call("interview.citation", **dict(card))
         self.assertTrue(source["imported"])
         self.assertEqual(source["turns"], s["turns"][:1])
+
+    async def test_unverified_feedback_keeps_expression_advice_without_inventing_a_reference(self):
+        await self.paste()
+        advice = "请补充理由，说明如何核实。"
+        report = dict(summary="核实依据", items=[item(1, None),
+            dict(item(2, None, "unverified"), reason=advice, referenceAnswer="自己编的答案")], points=[])
+        snapshot = await self.run_job("review", report)
+        second = snapshot["report"]["items"][1]
+        self.assertEqual(second["reason"], advice)
+        self.assertEqual(second["referenceAnswer"], "")
 
     async def test_admission_limits_and_atomic_failure(self):
         for invalid in ([], self.pairs * 6, [dict(self.pairs[0], answer="\ufeff")],

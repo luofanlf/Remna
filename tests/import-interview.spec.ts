@@ -85,6 +85,10 @@ test('核对导入问答、恢复后无工具复盘、按题制卡并独立查�
       expect(requests).toHaveLength(0)
       await button('生成复盘').click()
       await expect(panel).toContainText('检查原始问答')
+      await panel.getByText('逐题评价与原始问答', { exact: true }).click()
+      await expect(panel.getByText('本题未提供参考资料，无法核实回答是否正确。')).toBeVisible()
+      await expect(panel.getByText('参考回答', { exact: true })).toHaveCount(1)
+      await panel.getByText('逐题评价与原始问答', { exact: true }).click()
       await expect(panel.getByRole('checkbox', { name: /不应制卡/ })).toHaveCount(0)
       const turns = JSON.parse(requests[0].messages.at(-1)!.content).turns
       expect(turns[0]).toMatchObject({ answer: corrected, reference })
