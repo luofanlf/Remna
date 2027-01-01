@@ -28,7 +28,17 @@ function scriptedModel() {
   const evidence: string[] = []
   let release!: () => void
   const key = crypto.randomUUID()
+  let uploads = 0
+  let releaseSpeech!: () => void
   const server = createServer(async (req, res) => {
+    if (req.url === '/v1/audio/transcriptions' && req.headers.authorization === 'Bearer ' + key) {
+      let audio = ''
+      for await (const chunk of req) audio += chunk
+      if (!audio.includes('answer.webm') || !audio.includes('mock-speech')) return res.writeHead(400).end()
+      const n = ++uploads
+      if (n === 3) await new Promise<void>(resolve => { releaseSpeech = resolve })
+      return res.end(JSON.stringify({ text: n === 1 ? '口述草稿' : n === 2 ? '长'.repeat(4001) : '迟到的录音' }))
+    }
     if (req.url !== '/v1/chat/completions' || req.headers.authorization !== 'Bearer ' + key) {
       res.writeHead(401).end()
       return
@@ -96,7 +106,7 @@ function scriptedModel() {
         return res.end(done)
     }
   })
-  return { server, key, requests, releaseFirst: () => release() }
+  return { server, key, requests, uploads: () => uploads, finishSpeech: () => releaseSpeech(), releaseFirst: () => release() }
 }
 
 test('项目面试从追问中恢复，按方向换题，复盘后仅发送所选依据，审核入库并翻面回查', async ({}, info) => {
@@ -106,7 +116,7 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
   const temp = await mkdtemp(join(tmpdir(), 'remna-interview-'))
   const profile = join(temp, 'profile')
   const project = join(temp, '示例项目')
-  const { server, key, requests, releaseFirst } = scriptedModel()
+  const { server, key, requests, uploads, finishSpeech, releaseFirst } = scriptedModel()
   const sent = (n: number) => JSON.stringify(requests[n - 1].messages)
   try {
     await mkdir(project)
@@ -157,11 +167,48 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
           expect(requests[0].tools?.map(tool => tool.function.name).sort()).toEqual(['find', 'grep', 'ls', 'read'])
           expect(sent(1)).not.toContain('save_section_done')
           expect(sent(2)).toContain('save_section_done')
+          await answer.fill('打字')
+          await button('配置语音服务').click()
+          const config = page.getByLabel('模型名称')
+          await page.getByLabel('API 地址').fill(base)
+          await config.fill('mock-speech')
+          await page.getByLabel('API Key').fill(key)
+          await button('保存').click()
+          await page.evaluate(() => {
+            const context = new AudioContext()
+            const oscillator = context.createOscillator()
+            oscillator.start()
+            navigator.mediaDevices.getUserMedia = async () => {
+              const output = context.createMediaStreamDestination()
+              oscillator.connect(output)
+              return output.stream
+            }
+          })
+          await button('语音输入').click()
+          await expect(button('提交并继续')).toBeDisabled()
+          await expect(button('跳过这题')).toBeDisabled()
+          await button('取消录音').click()
+          expect(uploads()).toBe(0)
+          const dictate = async () => {
+            await button('语音输入').click()
+            await interview.getByText('1 秒', { exact: true }).waitFor()
+            await button('结束录音并转写').click()
+          }
+          await dictate()
+          await expect(answer).toHaveValue('打字 口述草稿')
+          await dictate()
+          await expect(answer).toHaveValue('打字 口述草稿 ' + '长'.repeat(4001))
+          await expect(button('提交并继续')).toBeDisabled()
+          await expect(interview).toContainText('请精简至 4000 字以内再提交')
+          expect(requests).toHaveLength(2)
           await answer.fill(answers[0])
           await button('提交并继续').click()
           await expect(interview).toContainText(questions[1])
           expect(sent(3)).toContain(answers[0])
+          await dictate()
+          await expect.poll(uploads).toBe(3)
           await button('暂停面试').click()
+          finishSpeech()
           await expect(interview).toContainText('已暂停')
           expect(requests).toHaveLength(3)
           continue
@@ -170,6 +217,7 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
         await expect(interview).toContainText(questions[1])
         await button('选择文件夹').click()
         await button('确认恢复面试').click()
+        await expect(answer).toHaveValue('')
         await answer.fill(answers[1])
         await button('调整方向').click()
         await interview.getByLabel('后续出题要求').fill(direction)
@@ -275,6 +323,11 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
     expect(JSON.stringify(requests)).not.toContain(key)
     const db = new DatabaseSync(join(profile, 'remna.sqlite'), { readOnly: true })
     try {
+      const messages = JSON.stringify(db.prepare('SELECT payload FROM session_messages').all())
+      for (const privateText of ['口述草稿', '迟到的录音', '长'.repeat(50)]) {
+        expect(messages).not.toContain(privateText)
+        expect(JSON.stringify(requests)).not.toContain(privateText)
+      }
       expect(db.prepare('SELECT count(DISTINCT session_id) AS sessions, count(*) AS total FROM interviews').get())
         .toEqual({ sessions: 2, total: 3 })
       expect(db.prepare('SELECT count(*) AS n FROM interview_summaries').get()?.n).toBe(0)

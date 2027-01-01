@@ -44,7 +44,7 @@ def next_question(topic, direction, turns, history, groups):
     return prompt
 
 
-def review_batches(turns, covered, groups, definitions):
+def review_batches(turns, covered, groups, definitions, *, imported=False):
     """Partition only at roots. Even an oversized chain must fail as a unit."""
     answered = [material(t) for t in turns if t["answer"] is not None]
     batches = []
@@ -62,7 +62,7 @@ def review_batches(turns, covered, groups, definitions):
             payload = dict(turns=selected)
             if root < covered:
                 payload["previousTurns"] = answered[root:covered]
-            prompt = InterviewPrompt("review", payload, selected, evidence)
+            prompt = InterviewPrompt("review", payload, selected, evidence, imported=imported)
             # Reserve space for a follow-up project read. For a single chain
             # the actual request budget is the hard limit, checked on each send.
             if (any(not t["parentTurnId"] for t in selected[1:])
@@ -74,11 +74,11 @@ def review_batches(turns, covered, groups, definitions):
     return batches
 
 
-def selected_cards(turns, points, items, groups):
+def selected_cards(turns, points, items, groups, *, imported=False):
     selected = {i["turnId"] for i in items}
     refs = [ref for item in items for ref in item["evidenceIds"]]
     original = [material(t) for t in turns if t["turnId"] in selected]
     for turn in original:
         turn["evidenceIds"] = [ref for ref in turn["evidenceIds"] if ref in refs]
     payload = dict(points=points, turns=original, items=items)
-    return InterviewPrompt("cards", payload, original, groups(refs, selected_only=True))
+    return InterviewPrompt("cards", payload, original, groups(refs, selected_only=True), imported=imported)

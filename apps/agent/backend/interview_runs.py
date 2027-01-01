@@ -1,7 +1,7 @@
 """Resolve trusted message references and atomically publish one verified result at a time."""
 from dataclasses import replace
 
-from learning_agent.agent import Job
+from learning_agent.agent import DraftOutput, Job
 from learning_agent.interview import LIMIT
 from learning_agent.interview_context import review_batches, selected_cards
 from learning_agent.compaction import covered_all
@@ -20,6 +20,9 @@ class InterviewRun:
         self.row, self.state = store.load(self.key, session.head.id)
         self.turns = turns(session, self.state)
         self.action = params["action"]
+        self.output = None
+        if self.action == "cards":
+            self.output = DraftOutput({k: params[k] for k in ("sessionId", "interviewId", "grantId")})
         self.published = False
         self.task_run = None
         self.frozen = None
@@ -34,7 +37,10 @@ class InterviewRun:
         if self.task_run:
             self.task_run.check()
         check(self.grant is self.session.grant and self.grant.workspace is self.learning.workspace)
-        check(self.grant.workspace.fingerprint() == self.session.head.workspace)
+        if self.grant.workspace is None:
+            check("importSeq" in self.state and self.session.head.workspace is None and self.action != "next")
+        else:
+            check(self.grant.workspace.fingerprint() == self.session.head.workspace)
 
     def _question(self):
         check(self.state["phase"] == "next" and len(self.turns) < LIMIT)
@@ -84,7 +90,8 @@ class InterviewRun:
         self.covered = len(partial["items"]) if partial else 0
         if partial:
             check(covered_all(partial, self.total[:self.covered]) and self.covered < len(self.total))
-        return review_batches(self.turns, self.covered, self._groups, definitions(self.learning, self.session))
+        return review_batches(self.turns, self.covered, self._groups, definitions(self.learning, self.session),
+                              imported="importSeq" in self.state)
 
     def _cards(self):
         check(self.state["phase"] == "reported")
@@ -99,7 +106,7 @@ class InterviewRun:
         items = [i for i in report["items"] if i["turnId"] in selected]
         check(selected and selected == {i["turnId"] for i in items})
         check(all(i["verdict"] != "unverified" for i in items))
-        return [selected_cards(self.turns, points, items, self._groups)]
+        return [selected_cards(self.turns, points, items, self._groups, imported="importSeq" in self.state)]
 
     def _publish(self, prompt, head, row):
         # Called inside SessionHistory.commit after its compare-and-append check.
@@ -125,7 +132,7 @@ class InterviewRun:
                 self.state.update(phase="reported")
         else:
             check(self.store.report(self.key, frozen=self.state["frozen"]) == self.previous)
-            self.store.save_batch(self.row["deck_id"], self.previous, self.params["pointIds"], result)
+            self.store.save_batch(self.row["deck_id"], self.previous, self.params["pointIds"], result, self.output)
         self.store.save(self.key, self.state)
         self.published = True
 
@@ -165,4 +172,4 @@ class InterviewRun:
                     progress(self.covered, len(self.total))
             return {}
 
-        return Job(self.session.head.id, first.agent, execute, on_finish=self._finish)
+        return Job(self.session.head.id, first.agent, execute, on_finish=self._finish, drafts=self.output)

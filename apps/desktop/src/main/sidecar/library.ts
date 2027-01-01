@@ -102,6 +102,7 @@ export async function libraryAction(session: Session, client: Backend, input: un
     if (error instanceof BackendRpcError && error.code === -32004) {
       if (op === 'createDeck' || op === 'renameDeck') throw new TaskError('该分类名称已存在', 'state')
       if (op === 'rate') throw new TaskError(expired, 'state')
+      if (op === 'accept') throw new TaskError('草稿状态已变化或问题重复，请重新查重并核对要保留的副本', 'state')
       if (op === 'editCard' || op === 'deleteCard' || op === 'practice') throw new TaskError(conflict, 'state')
     }
     throw error

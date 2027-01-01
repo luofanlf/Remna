@@ -107,4 +107,12 @@ Electron 继续管理系统凭据和原生文件授权。Python 凭据服务沿�
 
 进度通知仅含状态与计数，原答、摘要、工具输出及凭据不进事件或日志。删除摘要不删除会话。整份会话删除或恢复成功后，撤销关联授权并清理本机场次、摘要、回执与来源链接。
 
-**M13–M15。** 语音沿用 `speech.*`，提交确认文本时核对目标场和题号。粘贴问答进入独立待复盘场次。`task.followUp` 只预约已指定生成批次成功后的本地查重。学习提示按用户选择显式提交。M14C 才计划引入模型工具 `read_session`，默认关闭。届时桌面只提交用户另行授权的范围，Python 核验来源和权限，工具不作为桌面方法暴露。评估不增加后台上报。
+### M13 · 输入与本机查重
+
+- **13A**　语音沿用 `speech.*`，桌面核对会话、场次、授权和当前题。只把用户提交的文字交给 `answer`。
+- **13B**　`interview.command` 新增 `import` 与 `resumeImport`。[导入](../apps/desktop/src/shared/interview.ts)在版本 0 提交 `sessionId`、`operationId`、`topic`、`deckId`、`base`、`model` 和 1–10 组 `pairs`。每组 `question`、`answer`、可选 `reference` 分别最多 800、4,000、2,000 个 UTF-16 代码单元。恢复提交场次标识、操作号、预期版本和服务。两者均不接受 `workspaceId`。查询返回 `imported`，离开时 `interview.release` 仅按 `sessionId`、`interviewId` 和 `grantId` 释放对应授权，迟到请求不能撤销新授权。
+- **13C**　[预约](../apps/desktop/src/shared/follow-up.ts)通过 `task.followUp` 提交父 `taskId`、`operationId`、独立的 `expectedRevision`（初始 0）、`action` 和来源。来源为 `documentId` 或 `sessionId`、`interviewId`、`grantId`。`checkDuplicates` 预约，`null` 撤销。回执返回 `revision` 和可空的 `childTaskId`。父任务关闭后拒绝新预约。
+- `task.followUpStatus` 按父任务、原来源和 `childTaskId` 返回 `status`、可空的 `batchId`、`checked` 与 `matches`。状态为 `queued`、`running`、`completed`、`empty`、`failed` 或 `cancelled`。子任务可通过 `task.cancel` 单独取消。不追加父任务事件，重启后不补跑。
+- 手动 `draft.check` 接收 `documentId` 和 `cards`（每项含 `id`、`front`、`category`），或 `sessionId`、`interviewId`、`batchId`，返回同一结果结构。资料大请求复用一次性中转文件。`draft.accept` 事务复查最终题面，只有用户明确确认重复后才允许 `allowDuplicate`。
+
+**M14–M15 计划。** 学习提示按用户选择显式提交。M14C 才计划引入模型工具 `read_session`，默认关闭。届时桌面只提交用户另行授权的范围，Python 核验来源和权限，工具不作为桌面方法暴露。评估不增加后台上报。

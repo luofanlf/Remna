@@ -11,12 +11,20 @@ const card = { id: z.uuid(), revision }
 const editable = {
   ...card, front: nonEmpty(4000), back: nonEmpty(20000), deckId: z.uuid()
 }
-const consent = { workspaceId: z.uuid(), base: z.string().min(1).max(2048), model: z.string().min(1).max(150) }
+const service = { base: z.string().min(1).max(2048), model: z.string().min(1).max(150) }
+const consent = { ...service, workspaceId: z.uuid() }
 const start = { sessionId: z.uuid(), operationId: z.uuid(), expectedRevision: counter }
 const operation = { ...start, interviewId: z.uuid() }
 const topic = { topic: nonEmpty(500), deckId: z.uuid() }
+const pair = z.strictObject({
+  question: nonEmpty(800), answer: nonEmpty(4000), reference: nonEmpty(2000).optional()
+})
+export const interviewRelease = z.strictObject({ ...interviewTarget, grantId: z.uuid() })
 export const interviewCommand = z.discriminatedUnion('action', [
   z.strictObject({ ...start, action: z.literal('create'), ...consent, ...topic }),
+  z.strictObject({ ...start, action: z.literal('import'), ...service, ...topic, expectedRevision: z.literal(0),
+    pairs: z.array(pair).min(1).max(10) }),
+  z.strictObject({ ...operation, action: z.literal('resumeImport'), ...service }),
   z.strictObject({ ...operation, action: z.literal('again'), grantId: z.uuid(), newInterviewId: z.uuid(), ...topic }),
   z.strictObject({ ...operation, action: z.literal('resume'), ...consent }),
   z.strictObject({ ...operation, action: z.literal('answer'), turnId: z.string().min(1),
@@ -31,10 +39,11 @@ export const interviewCommand = z.discriminatedUnion('action', [
 export const interviewList = z.strictObject({ offset: counter.optional(), limit: revision.max(20).optional() })
 export const interviewGet = z.strictObject({ ...interviewTarget, batchId: z.uuid().optional(), reportId: z.uuid().optional() })
 export const evidenceRequest = z.strictObject({ ...interviewTarget, evidenceId: z.string().min(1) })
-export const interviewReceipt = z.strictObject({ revision: counter })
+export const interviewReceipt = z.strictObject({ revision: counter, grantId: z.uuid().optional() })
 
 const turn = z.strictObject({
   turnId: z.string(), question: z.string(), focus: z.string(), parentTurnId: z.string().nullable(),
+  reference: z.string().optional(),
   answer: z.string().nullable(), skipped: z.boolean(), direction: z.string(), evidenceIds: ids
 })
 const evaluation = z.strictObject({
@@ -52,7 +61,7 @@ const draft = z.strictObject({
 const batch = z.strictObject({ id: z.uuid(), pointIds: ids, emptyReason: z.string(), drafts: z.array(draft) })
 const version = z.strictObject({ id: z.uuid(), version: revision })
 export const interviewSummary = z.strictObject({
-  ...interviewTarget, number: revision, topic: z.string(), project: z.string(), createdAt: counter,
+  ...interviewTarget, number: revision, topic: z.string(), project: z.string(), createdAt: counter, imported: z.boolean(),
   phase: z.enum(['next', 'answer', 'review', 'reported', 'ended']), paused: z.boolean()
 })
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/)
@@ -75,11 +84,14 @@ export const interviewEvidence = z.strictObject({
   tool: z.string(), arguments: object, result: object, createdAt: counter
 })
 export const interviewCitation = z.strictObject({
-  ...interviewTarget, topic: z.string(), version: revision, stale: z.boolean(),
+  ...interviewTarget, topic: z.string(), version: revision, stale: z.boolean(), imported: z.boolean(),
   turns: z.array(turn), items: z.array(evaluation)
 }).nullable()
 
 export type InterviewQuery = z.infer<typeof interviewGet>
+export type InterviewRelease = z.infer<typeof interviewRelease>
+export type InterviewReceipt = z.infer<typeof interviewReceipt>
+export type ImportedPair = z.infer<typeof pair>
 export type EvidenceRequest = z.infer<typeof evidenceRequest>
 export type HistoryConsent = z.infer<typeof historyConsent>
 export type Interview = z.infer<typeof interviewSnapshot>

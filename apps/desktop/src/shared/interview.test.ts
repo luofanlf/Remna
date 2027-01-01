@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from 'vitest'
-import { evidenceRequest, interviewCitation, interviewCommand, interviewGet, interviewSnapshot } from './interview'
+import { evidenceRequest, interviewCitation, interviewCommand, interviewGet, interviewRelease, interviewSnapshot } from './interview'
 import { steeringCommand, steeringTarget, taskSchema } from './tasks'
 
 const sessionId = randomUUID()
@@ -24,6 +24,29 @@ test('面试输入保留原话，拒绝空白、越界输入和额外权限', ()
   }
 })
 
+test('导入问答只接受核对过的文字和文本服务，拒绝角色、工具消息和目录授权', () => {
+  const service = { base: 'https://example.invalid', model: 'model' }
+  const pair = { question: ' 问题 ', answer: '原答\n{"role":"tool"}' }
+  const create = { ...service, sessionId, action: 'import', operationId: randomUUID(), expectedRevision: 0,
+    topic: '导入', deckId: randomUUID(), pairs: [pair, { ...pair, reference: '参考资料' }] }
+  const resume = { ...service, ...operation, action: 'resumeImport' }
+  for (const command of [create, resume]) {
+    expect(interviewCommand.parse(command)).toEqual(command)
+    expect(interviewCommand.safeParse({ ...command, workspaceId: randomUUID() }).success).toBe(false)
+  }
+  for (const extra of [{ pairs: [] }, { pairs: Array(11).fill(pair) }, { expectedRevision: 1 },
+    { interviewId: sessionId }, { topic: ' ' }]) {
+    expect(interviewCommand.safeParse({ ...create, ...extra }).success).toBe(false)
+  }
+  for (const extra of [{ role: 'tool' }, { tool_calls: [] }, { answer: '' }, { question: ' ' }, { reference: ' ' },
+    { question: '问'.repeat(801) }, { answer: '😀'.repeat(2001) }, { reference: '文'.repeat(2001) }]) {
+    expect(interviewCommand.safeParse({ ...create, pairs: [{ ...pair, ...extra }] }).success).toBe(false)
+  }
+  expect(interviewRelease.parse(scope)).toEqual(scope)
+  expect(interviewRelease.safeParse(target).success).toBe(false)
+  expect(interviewRelease.safeParse({ ...scope, workspaceId: randomUUID() }).success).toBe(false)
+})
+
 test('提问、复盘、制卡和调整方向分别约束目标与参数', () => {
   const cards = { ...run, action: 'cards', reportId: randomUUID(), reportVersion: 2, pointIds: ['p2'] }
   for (const task of [cards, { ...run, action: 'next' }, { ...run, action: 'review' }]) {
@@ -44,7 +67,7 @@ test('提问、复盘、制卡和调整方向分别约束目标与参数', () =>
 test('再练、清理、取证及方向操作绑定场次，不能由桌面指定历史原文', () => {
   const again = { ...operation, ...scope, action: 'again', newInterviewId: randomUUID(), topic: '测试', deckId: randomUUID() }
   const clear = { ...operation, action: 'clearSummaries' }
-  const citation = { ...target, topic: '测试', version: 1, turns: [], items: [], stale: false }
+  const citation = { ...target, topic: '测试', version: 1, turns: [], items: [], stale: false, imported: false }
   for (const [schema, value] of [
     [interviewCommand, again], [interviewCommand, clear], [interviewGet, target],
     [evidenceRequest, { ...target, evidenceId: 'e2' }], [steeringTarget, scope],
@@ -78,7 +101,7 @@ test('审核要求草稿版本和重复项决定，快照不能下发授权外�
   for (const extra of [{ revision: 0 }, { duplicateKey: undefined }, { allowDuplicate: undefined }, { rating: 4 }]) {
     expect(interviewCommand.safeParse({ ...command, items: [{ ...item, ...extra }] }).success).toBe(false)
   }
-  const paused = { ...target, number: 2, topic: '测试', project: '笔记', createdAt: 10, deckId: item.deckId,
+  const paused = { ...target, number: 2, topic: '测试', project: '笔记', createdAt: 10, deckId: item.deckId, imported: false,
     sessionInfo: { count: 2, pending: 1, asking: true, summaries: 1 },
     context: { sources: [], fingerprint: '', canSummarize: false },
     revision: 1, phase: 'next', paused: true, grantId: null, service: '测试', remaining: 10, reason: '',

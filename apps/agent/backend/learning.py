@@ -95,7 +95,7 @@ class Material:
         return Section(self.sections[self.completed], self.completed, self.total, self.preferred,
                        self.instruction, self._decks, self._search, self.authorize)
 
-    def commit(self, section, cards, guard):
+    def commit(self, section, cards, guard, versions):
         def check_write():
             guard()
             self.authorize()
@@ -103,5 +103,5 @@ class Material:
             check(section.provided)
 
         self.completed = self.drafts.save(self.key, self.completed, cards, preferred=self.preferred,
-                                          check_write=check_write)
+                                          check_write=check_write, versions=versions)
         return self.completed

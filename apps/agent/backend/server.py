@@ -26,6 +26,7 @@ from .learning import LearningServices
 from .inputs import fields
 from .tasks import Tasks
 from .interviews import Interviews
+from .interview_store import InterviewStore
 from .errors import Failure, check, require
 
 MAX_FRAME = 4 * 1024 * 1024
@@ -112,8 +113,9 @@ class Backend:
         self.methods.update(self.operations.methods())
         services = LearningServices(self.store.db, drafts, self.operations.settings)
         self.learning = LearningAgent(services, SessionHistory(self.store.db))
-        self.tasks = Tasks(self.learning, self.instance, self.notify)
-        self.interviews = Interviews(self.learning, self.tasks)
+        interviews = InterviewStore(self.store.db)
+        self.tasks = Tasks(self.learning, self.instance, self.notify, interviews)
+        self.interviews = Interviews(self.learning, self.tasks, interviews)
         self.methods.update(self.interviews.methods())
         self.methods.update(self.tasks.methods())
         self.methods.update({"workspace.select": self.select_workspace, "workspace.release": self.release_workspace})
@@ -129,7 +131,7 @@ class Backend:
             raise Failure(-32601, "Method not found")
         if method == "backup.restore":
             check(not self.documents.importing)
-        if method == "draft.accept" and set(params) == {"token"}:
+        if method in ("draft.accept", "draft.check") and set(params) == {"token"}:
             raw = consume(self.store.transfer, params["token"])
             params = json.loads(raw.decode(), object_pairs_hook=unique_object, parse_constant=invalid_number)
         try:

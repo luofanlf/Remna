@@ -25,17 +25,21 @@ test('桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回值
   const { documentId } = baseline.generate
   const endpoint = { base: 'https://example.invalid/v1', model: 'test' }
   const channels = { ...baseline.channels, interviews: 'interview:list', interview: 'interview:get',
+    releaseInterview: 'interview:release',
+    followUp: 'agent:followUp', followUpStatus: 'agent:followUpStatus', checkDrafts: 'draft:check',
     interviewCommand: 'interview:command', interviewEvidence: 'interview:evidence', interviewSource: 'interview:citation', selectWorkspace: 'workspace:select',
     releaseWorkspace: 'workspace:release', steering: 'agent:steering', steer: 'agent:steer' }
   const target = { taskId: generate.taskId, documentId }
   const interview = { sessionId: grade.taskId, interviewId: generate.taskId }
   type Channel = keyof typeof channels
   const calls: { [K in Channel]: Parameters<Client[K]> } = {
-    interviews: [0], interview: [interview],
+    interviews: [0], interview: [interview], releaseInterview: [{ ...interview, grantId: grade.taskId }],
     interviewCommand: [{ action: 'pause', ...interview, operationId: generate.taskId, expectedRevision: 2 }],
     interviewEvidence: [{ ...interview, evidenceId: 'e1' }], interviewSource: [card],
     selectWorkspace: [], releaseWorkspace: [grade.taskId],
     steering: [target], steer: [{ ...target, operationId: grade.taskId, expectedRevision: 1, instruction: null }],
+    followUp: [{ ...target, operationId: grade.taskId, expectedRevision: 0, action: 'checkDuplicates' }],
+    followUpStatus: [{ ...target, childTaskId: grade.taskId }], checkDrafts: [{ ...interview, batchId: card.id }],
     backup: [false], batch: [documentId], runTask: [generate], cancelTask: [generate.taskId],
     citation: [card.id], importDocument: ['笔记', new Uint8Array([1, 2]), 'txt', documentId],
     document: [documentId], documents: [], transcribe: [new Uint8Array([1, 2]), grade.taskId],

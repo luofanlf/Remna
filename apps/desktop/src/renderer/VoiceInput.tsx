@@ -1,20 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Mic, Square } from 'lucide-react'
 
-type Phase = 'idle' | 'requesting' | 'recording' | 'transcribing'
+type Phase = 'idle' | 'requesting' | 'recording' | 'recorded' | 'transcribing'
 interface Props {
   disabled: boolean
   setBusy: (value: boolean) => void
   append: (text: string) => void
+  explicitUpload?: boolean
 }
 
-export function VoiceInput({ disabled, setBusy, append }: Props) {
+export function VoiceInput({ disabled, setBusy, append, explicitUpload }: Props) {
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState('')
   const [seconds, setSeconds] = useState(0)
   const current = useRef<MediaRecorder | null>(null)
   const generation = useRef(0)
   const request = useRef<string | null>(null)
+  const recorded = useRef<Blob | null>(null)
+  const approved = useRef(false)
 
   function stopTranscription() {
     const id = request.current
@@ -30,8 +33,10 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
     recorder.stream.getTracks().forEach(track => track.stop())
   }
 
-  useEffect(() => () => {
+  // Invalidate callbacks in the same commit that removes this question or card.
+  useLayoutEffect(() => () => {
     generation.current++
+    recorded.current = null
     stopTranscription()
     release()
     setBusy(false)
@@ -49,14 +54,38 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
 
   function cancel() {
     generation.current++
+    recorded.current = null
     stopTranscription()
     release()
     setBusy(false)
     setPhase('idle')
   }
 
+  async function transcribe() {
+    const audio = recorded.current
+    if (!audio) return
+    recorded.current = null
+    const id = generation.current
+    setPhase('transcribing')
+    try {
+      const bytes = new Uint8Array(await audio.arrayBuffer())
+      if (generation.current !== id) return
+      request.current = crypto.randomUUID()
+      const text = await window.remna.transcribe(bytes, request.current)
+      if (generation.current === id) append(text)
+    } catch {
+      if (generation.current === id) setError('转写失败，请检查语音设置，或继续输入文字')
+    } finally {
+      if (generation.current === id) {
+        request.current = null
+        cancel()
+      }
+    }
+  }
+
   async function record() {
     const id = ++generation.current
+    approved.current = !explicitUpload
     setError('')
     setSeconds(0)
     setPhase('requesting')
@@ -78,24 +107,13 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
           setError('录音中断，请重新录制或输入文字')
         }
       }
-      recorder.onstop = async () => {
+      recorder.onstop = () => {
         if (id !== generation.current) return
         release()
-        setPhase('transcribing')
-        try {
-          const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer())
-          if (generation.current !== id) return
-          request.current = crypto.randomUUID()
-          const text = await window.remna.transcribe(bytes, request.current)
-          if (generation.current === id) append(text)
-        } catch {
-          if (generation.current === id) setError('转写失败，请检查语音设置，或继续输入文字')
-        } finally {
-          if (generation.current === id) {
-            request.current = null
-            cancel()
-          }
-        }
+        recorded.current = new Blob(chunks)
+        // Hitting the time limit or losing the device never grants upload consent.
+        if (approved.current) void transcribe()
+        else setPhase('recorded')
       }
       recorder.start()
       setPhase('recording')
@@ -112,12 +130,19 @@ export function VoiceInput({ disabled, setBusy, append }: Props) {
       {phase === 'idle' && <button className="quiet" disabled={disabled} onClick={record}><Mic />语音输入</button>}
       {phase === 'requesting' && <small>等待麦克风授权</small>}
       {phase === 'recording' && <>
-        <button className="recording" onClick={release}><Square />结束录音</button>
+        <button className="recording" onClick={() => { approved.current = true; release() }}>
+          <Square />{explicitUpload ? '结束录音并转写' : '结束录音'}
+        </button>
         <small>{seconds} 秒</small>
+      </>}
+      {phase === 'recorded' && <>
+        <small>录音已停止，尚未发送</small>
+        <button onClick={transcribe}>转写录音</button>
       </>}
       {phase === 'transcribing' && <small>正在转写…</small>}
       {phase === 'transcribing' && <button onClick={cancel}>取消转写</button>}
-      {(phase === 'requesting' || phase === 'recording') && <button onClick={cancel}>取消录音</button>}
+      {(phase === 'requesting' || phase === 'recording' || phase === 'recorded') &&
+        <button onClick={cancel}>取消录音</button>}
     </div>
     {error && <small role="alert">{error}</small>}
   </div>

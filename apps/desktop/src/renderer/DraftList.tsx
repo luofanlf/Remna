@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Batch, Draft, Source } from '../shared/document'
 import { DirectionEditor } from './DirectionEditor'
+import { DraftChecks } from './DraftChecks'
 import { change, navigate, useView } from './store'
 
-interface Row extends Draft { selected: boolean }
+interface Row extends Draft { selected: boolean; matched?: boolean }
 
 export function DraftList({ source, service, close }: { source: Source; service: string; close: () => void }) {
   const { library, deckId, backend } = useView()
@@ -14,6 +15,8 @@ export function DraftList({ source, service, close }: { source: Source; service:
   const [ready, setReady] = useState(false)
   const [running, setRunning] = useState(false)
   const [started, setStarted] = useState('')
+  const [checkRevision, setCheckRevision] = useState(0)
+  const [editedDuringRun, setEditedDuringRun] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const run = useRef<string | null>(null)
@@ -49,6 +52,8 @@ export function DraftList({ source, service, close }: { source: Source; service:
     if (run.current) return
     const taskId = crypto.randomUUID()
     run.current = taskId
+    setStarted('')
+    setEditedDuringRun(false)
     setRunning(true)
     setError('')
 
@@ -72,15 +77,16 @@ export function DraftList({ source, service, close }: { source: Source; service:
       })
       if (run.current !== taskId || result.taskId !== taskId) return
       await refresh()
+      if (result.type !== 'completed') setStarted('')
       if (result.type === 'failed') setError(result.message)
     } catch {
       if (run.current === taskId) {
+        setStarted('')
         await refresh().catch(() => {})
         setError('制卡中断，已保留当前修改，请核对进度后重试')
       }
     } finally {
       if (run.current === taskId) {
-        setStarted('')
         setRunning(false)
         run.current = null
       }
@@ -88,7 +94,23 @@ export function DraftList({ source, service, close }: { source: Source; service:
   }
 
   function update(id: string, patch: Partial<Row>) {
-    setRows(previous => previous.map(row => row.id === id ? { ...row, ...patch } : row))
+    const edited = 'front' in patch || 'back' in patch || 'category' in patch
+    if (edited) {
+      if (running) setEditedDuringRun(true)
+      else setCheckRevision(n => n + 1)
+    }
+    setRows(previous => previous.map(row => {
+      // Editing one question may invalidate another row's within-batch match.
+      const current = edited && row.matched ? { ...row, matched: false } : row
+      return row.id === id ? { ...current, ...patch, ...('front' in patch && { duplicate: 0 }) } : current
+    }))
+  }
+
+  function checked(matches: Set<string>, manual: boolean) {
+    setRows(previous => previous.map(row => {
+      if (matches.has(row.id)) return { ...row, matched: true, selected: false }
+      return manual ? { ...row, matched: false, duplicate: 0 } : row
+    }))
   }
 
   async function accept() {
@@ -96,7 +118,8 @@ export function DraftList({ source, service, close }: { source: Source; service:
       return setError('请将已选卡片的分类、正面和背面填写完整')
     setSaving(true)
     try {
-      const cards = selected.map(({ id, front, back, category }) => ({ id, front, back, category }))
+      const cards = selected.map(({ id, front, back, category, matched, duplicate }) =>
+        ({ id, front, back, category, ...(matched || duplicate ? { allowDuplicate: true } : {}) }))
       await change({ op: 'accept', documentId: source.id, cards })
       navigate({ deckId: null, today: false })
       close()
@@ -112,7 +135,7 @@ export function DraftList({ source, service, close }: { source: Source; service:
         <option value="">AI 建议分类</option>
         {library.decks.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
       </select></label>
-      {started ? <DirectionEditor key={started} taskId={started} documentId={source.id} completed={completed} />
+      {running && started ? <DirectionEditor key={started} taskId={started} documentId={source.id} completed={completed} />
         : <label>出题要求<input maxLength={500} placeholder="例如，重点考察底层原理" disabled={running}
             value={instruction} onChange={e => setInstruction(e.target.value)} /></label>}
       <small>共 {total} 段，已完成 {completed} 段。{service
@@ -125,13 +148,18 @@ export function DraftList({ source, service, close }: { source: Source; service:
         {completed ? '继续生成' : '生成卡片'}
       </button>}
     </>}
+    {backend === 'ready' && <DraftChecks key={started + ':' + checkRevision} cards={rows}
+      target={started ? { taskId: started, documentId: source.id } : undefined}
+      running={running} onChecked={checked} editedDuringRun={editedDuringRun}
+      recheck={rows.length && !saving ? () => ({ documentId: source.id,
+        cards: rows.map(({ id, front, category }) => ({ id, front, category })) }) : undefined} />}
     {!!rows.length && <>
       <h2>卡片草稿 · {rows.length}</h2>
       <div className="drafts">
         {rows.map((row, i) => <section key={row.id}>
           <label className="row justify-start">
             <input type="checkbox" checked={row.selected} onChange={e => update(row.id, { selected: e.target.checked })} />
-            卡片 {i + 1} {row.duplicate ? '· 已有相同问题' : ''}
+            卡片 {i + 1} {row.duplicate || row.matched ? '· 已有相同问题，勾选保留副本' : ''}
           </label>
           <label>分类<input maxLength={60} value={row.category} onChange={e => update(row.id, { category: e.target.value })} /></label>
           <label>正面<textarea aria-label="正面" maxLength={4000} value={row.front} onChange={e => update(row.id, { front: e.target.value })} /></label>

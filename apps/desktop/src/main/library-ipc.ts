@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
 import { evidenceRequest, interviewCitation, interviewCommand, interviewEvidence, interviewGet,
-  interviewList, interviewReceipt, interviewSnapshot, interviewSummary } from '../shared/interview'
+  interviewList, interviewReceipt, interviewRelease, interviewSnapshot, interviewSummary,
+  type InterviewRelease } from '../shared/interview'
 import { reference } from '../shared/library'
 import { steeringCommand, steeringState, steeringTarget, taskSchema } from '../shared/tasks'
+import { duplicateCheck, duplicateResult, followUpCommand, followUpQuery, followUpReceipt } from '../shared/follow-up'
 import { TaskError } from './task-error'
 import { BackendRpcError, type Backend } from './sidecar/backend'
 import { backup } from './sidecar/backup'
@@ -37,13 +39,20 @@ function description(channel: string, error: unknown) {
 
 export function registerBackend(window: BrowserWindow, session: Session, dataDir: string) {
   const channels: string[] = []
-  const tasks = new Map<string, Backend>()
+  const tasks = new Map<string, { client: Backend; followUpRevision: number }>()
+  const children = new Map<string, { client: Backend; childTaskId: string }>()
   const operations = new Map<string, Backend>()
   let busy = false
   let writingInterview = false
   let generation = 0
   let selecting = false
   let workspace: { client: Backend; id: string } | undefined
+  let imported: { client: Backend; target: InterviewRelease } | undefined
+
+  function ownsImport(client: Backend, target: InterviewRelease) {
+    return imported?.client === client && imported.target.sessionId === target.sessionId &&
+      imported.target.interviewId === target.interviewId && imported.target.grantId === target.grantId
+  }
   type Handler = (client: Backend, ...params: unknown[]) => Promise<unknown>
   function handle(channel: string, handler: Handler) {
     channels.push(channel)
@@ -86,15 +95,36 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   })
   handle('interview:command', async (client, raw) => {
     const command = interviewCommand.parse(raw)
+    const source = generation
     if (busy || selecting || writingInterview) throw new TaskError('请等待当前操作完成')
+    if ((command.action === 'import' || command.action === 'resumeImport') && workspace?.client === client) {
+      throw new TaskError('请先解除项目关联')
+    }
     if ('workspaceId' in command && (workspace?.client !== client || workspace.id !== command.workspaceId)) {
       throw new TaskError('请重新选择项目文件夹')
     }
     if (command.action === 'again' && workspace?.client !== client) throw new TaskError('请重新选择项目并授权')
     writingInterview = true
     try {
-      return interviewReceipt.parse(await client.request('interview.command', command, 15_000))
+      const receipt = interviewReceipt.parse(await client.request('interview.command', command, 15_000))
+      if (receipt.grantId && (command.action === 'import' || command.action === 'resumeImport')) {
+        const target = { sessionId: command.sessionId, grantId: receipt.grantId,
+          interviewId: command.action === 'import' ? command.sessionId : command.interviewId }
+        // The renderer may disappear while Python is resolving the text service.
+        if (source !== generation || client.stopped) {
+          if (!client.stopped) await client.request('interview.release', target)
+          throw new TaskError('窗口已失效')
+        }
+        imported = { client, target }
+      }
+      return receipt
     } finally { writingInterview = false }
+  })
+  handle('interview:release', async (client, raw) => {
+    const target = interviewRelease.parse(raw)
+    if (!ownsImport(client, target)) return
+    await client.request('interview.release', target)
+    if (ownsImport(client, target)) imported = undefined
   })
   handle('interview:evidence', async (client, raw) => interviewEvidence.parse(
     await client.request('interview.evidence', evidenceRequest.parse(raw))))
@@ -127,7 +157,8 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
     if (workspace?.id === id) workspace = undefined
   })
   handle('backup', async (client, restore) => {
-    if (busy || selecting || writingInterview || tasks.size) throw new TaskError('请先结束当前任务', 'state')
+    for (const [id, child] of children) if (child.client !== client) children.delete(id)
+    if (busy || selecting || writingInterview || tasks.size || children.size) throw new TaskError('请先结束当前任务', 'state')
     busy = true
     const source = generation
     try {
@@ -138,32 +169,72 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
   handle('agent:run', async (client, raw) => {
     const task = taskSchema.parse(raw)
     const id = task.taskId
-    if (task.method === 'interview' && (workspace?.client !== client ||
-        !client.methods.includes('interview.get'))) throw new TaskError('请重新选择项目并授权', 'state')
+    if (task.method === 'interview' && (!client.methods.includes('interview.get') ||
+        (workspace?.client !== client && (task.action === 'next' || !ownsImport(client, task))))) {
+      throw new TaskError('请重新授权本场面试', 'state')
+    }
     if (busy || tasks.has(id)) throw new TaskError('请先结束当前任务', 'state')
-    tasks.set(id, client)
+    const owner = { client, followUpRevision: 0 }
+    tasks.set(id, owner)
     try {
       return await client.runTask(task, progress => {
-        if (tasks.get(id) === client && !window.webContents.isDestroyed()) {
+        if (tasks.get(id) === owner && !window.webContents.isDestroyed()) {
           window.webContents.send('agent:update', progress)
         }
       })
     } finally {
-      if (tasks.get(id) === client) tasks.delete(id)
+      if (tasks.get(id) === owner) tasks.delete(id)
     }
   })
   for (const method of ['steering', 'steer'] as const) {
     handle('agent:' + method, async (client, raw) => {
       const params = (method === 'steer' ? steeringCommand : steeringTarget).parse(raw)
-      if ('taskId' in params ? tasks.get(params.taskId) !== client : workspace?.client !== client) {
+      if ('taskId' in params ? tasks.get(params.taskId)?.client !== client : workspace?.client !== client) {
         throw new TaskError('此次任务或授权已结束', 'state')
       }
       return steeringState.parse(await client.request('task.' + method, params))
     })
   }
+  handle('agent:followUp', async (client, raw) => {
+    const command = followUpCommand.parse(raw)
+    const owner = tasks.get(command.taskId)
+    if (owner?.client !== client) throw new TaskError('本次生成已结束')
+    const source = generation
+    const receipt = followUpReceipt.parse(await client.request('task.followUp', command))
+    const { childTaskId } = receipt
+    if (childTaskId === command.taskId || !!childTaskId !== !!command.action) throw new TaskError('查重预约回执无效')
+    if (source !== generation || client.stopped) {
+      if (childTaskId) await client.cancelTask(childTaskId).catch(() => {})
+      throw new TaskError('窗口已失效')
+    }
+    // Replaying a prior receipt after withdrawal must never restore a child.
+    if (receipt.revision > owner.followUpRevision) {
+      owner.followUpRevision = receipt.revision
+      if (childTaskId) children.set(command.taskId, { client, childTaskId })
+      else children.delete(command.taskId)
+    }
+    return receipt
+  })
+  handle('agent:followUpStatus', async (client, raw) => {
+    const query = followUpQuery.parse(raw)
+    const child = children.get(query.taskId)
+    if (child?.client !== client || child.childTaskId !== query.childTaskId) throw new TaskError('查重任务已结束')
+    const result = duplicateResult.parse(await client.request('task.followUpStatus', query))
+    if (children.get(query.taskId) !== child) throw new TaskError('查重任务已失效')
+    if (result.status !== 'running' && result.status !== 'queued') children.delete(query.taskId)
+    return result
+  })
+  handle('draft:check', async (client, raw) =>
+    duplicateResult.parse(await client.checkDrafts(duplicateCheck.parse(raw))))
   handle('agent:cancel', async (client, raw) => {
     const id = z.uuid().parse(raw)
-    if (tasks.get(id) === client) await client.cancelTask(id)
+    if (tasks.get(id)?.client === client) await client.cancelTask(id)
+    for (const [parent, child] of children) {
+      if (child.client === client && child.childTaskId === id) {
+        children.delete(parent)
+        await client.cancelTask(id)
+      }
+    }
   })
   handle('probe', async (client, value) => {
     const id = randomUUID()
@@ -183,11 +254,17 @@ export function registerBackend(window: BrowserWindow, session: Session, dataDir
 
   function revoke() {
     generation++
+    if (imported) {
+      void imported.client.request('interview.release', imported.target).catch(() => {})
+      imported = undefined
+    }
     if (workspace) {
       void workspace.client.request('workspace.release', { id: workspace.id }).catch(() => {})
       workspace = undefined
     }
-    for (const [id, client] of tasks) void client.cancelTask(id).catch(() => {})
+    for (const [id, { client }] of tasks) void client.cancelTask(id).catch(() => {})
+    for (const { childTaskId, client } of children.values()) void client.cancelTask(childTaskId).catch(() => {})
+    children.clear()
     for (const [id, client] of operations) void client.cancel(id).catch(() => {})
     tasks.clear()
     operations.clear()

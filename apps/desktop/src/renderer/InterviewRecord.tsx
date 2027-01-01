@@ -47,12 +47,15 @@ export function InterviewRecord({ sessionId, interviewId, turns, items = [], sho
       const sources = [...new Set([...turn.evidenceIds, ...(item?.evidenceIds ?? [])])]
       return <section key={turn.turnId}>
         <div className="row">
-          <small>{turn.parentTurnId ? '追问' : '主问'} · {turn.focus}</small>
+          <small>{turn.focus ? (turn.parentTurnId ? '追问' : '主问') + ' · ' + turn.focus : '导入问答 · 第 ' + turn.turnId.slice(1) + ' 题'}</small>
           {item && <strong className="project-verdict" data-verdict={item.verdict}>{verdict[item.verdict]}</strong>}
         </div>
         <p className="font-medium">{turn.question}</p>
         <p className="quiet">{turn.skipped ? '已跳过' : turn.answer === null ? '未提交回答' : '你的原答'}</p>
         {turn.answer && <p>{turn.answer}</p>}
+        {turn.reference && <div className="project-note">
+          <small>你提供的参考资料</small><p>{turn.reference}</p>
+        </div>}
         {item && <>
           <p>{item.reason}</p>
           {item.referenceAnswer && <div className="project-note">
@@ -80,7 +83,7 @@ export function CardInterviewSource({ card }: { card: Reference }) {
   }, [id, revision])
   if (!source) return null
   return <details className="project">
-    <summary className="quiet">面试来源 · {source.topic} · 第 {source.version} 版复盘</summary>
+    <summary className="quiet">{source.imported ? '导入问答来源' : '面试来源'} · {source.topic} · 第 {source.version} 版复盘</summary>
     {source.stale && <small>卡片已编辑，以下记录对应最初入库的版本。</small>}
     <InterviewRecord sessionId={source.sessionId} interviewId={source.interviewId} turns={source.turns} items={source.items} />
   </details>
