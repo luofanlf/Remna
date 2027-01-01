@@ -4,7 +4,6 @@ from hashlib import sha256
 import json
 from collections import OrderedDict
 from dataclasses import dataclass
-from uuid import UUID
 
 from agent_core.steering import Conflict
 from ai import ModelError
@@ -12,18 +11,12 @@ from learning_agent.agent import Job
 
 from .errors import Failure, check, require
 from .documents import document_id
-from .inputs import fields, integer, size
-
-
-def uuid_value(key):
-    try:
-        require(isinstance(key, str) and str(UUID(key)) == key)
-    except ValueError:
-        require(False)
-    return key
+from .inputs import fields, integer, size, uuid_value
+from .follow_up import FollowUps
 
 
 def task_id(params):
+    require("taskId" in params)
     return uuid_value(params["taskId"])
 
 
@@ -39,7 +32,7 @@ class Task:
 
 
 class Tasks:
-    def __init__(self, learning, instance, notify):
+    def __init__(self, learning, instance, notify, interviews):
         self.learning = learning
         self.instance = instance
         self.notify = notify
@@ -47,12 +40,21 @@ class Tasks:
         self.finished = OrderedDict()
         self.latest = {}
         self.workers = set()
+        self.follow_ups = FollowUps(learning.services.db, interviews, self.workers)
         self.session_directions = None
         self._interview_requests = {}
 
     def methods(self):
         return {"task.start": self.start, "task.status": self.status, "task.cancel": self.cancel,
-                "task.steering": self.steering, "task.steer": self.steer}
+                "task.steering": self.steering, "task.steer": self.steer,
+                "task.followUp": self.follow_up, "task.followUpStatus": self.follow_ups.status,
+                "draft.check": self.follow_ups.manual}
+
+    def follow_up(self, p):
+        key = task_id(p)
+        task = next((item for item in self.active.values() if item.key == key), None)
+        check(task)
+        return self.follow_ups.reserve(task, p)
 
     def _directions(self, p):
         if "sessionId" in p:
@@ -107,11 +109,13 @@ class Tasks:
         if task.job.on_finish:
             task.job.on_finish(phase)
         self.event(task, phase, **data)
+        self.follow_ups.finish(task, phase)
         self.finished[task.key] = None
         if len(self.finished) > 64:
             oldest, _ = self.finished.popitem(last=False)
             self.latest.pop(oldest, None)
             self._interview_requests.pop(oldest, None)
+            self.follow_ups.forget(oldest)
 
     def status(self, p):
         fields(p, "taskId")
@@ -127,11 +131,13 @@ class Tasks:
     def cancel(self, p):
         fields(p, "taskId")
         key = task_id(p)
+        self.follow_ups.cancel(key)
         for task in list(self.active.values()):
             if task.key == key:
                 self.revoke(task)
 
     def cancel_all(self):
+        self.follow_ups.revoke()
         for task in list(self.active.values()):
             self.revoke(task)
 
@@ -158,7 +164,7 @@ class Tasks:
                 # Reuse the original sequence number, including for a terminal event.
                 self._notify(self.latest[key])
                 return dict(instanceId=self.instance, taskId=key, accepted=True)
-        check(key not in self.latest and len(self.workers) < 8)
+        check(key not in self.latest and not self.follow_ups.owns(key) and len(self.workers) < 8)
         if "preview" in p:
             require(kind == "answer.grade" and p["preview"] is True)
         options = {k: v for k, v in p.items() if k not in ("kind", "taskId", "preview")}

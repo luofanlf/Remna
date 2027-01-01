@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { HistoryConsent, Interview, InterviewCommand, InterviewQuery } from '../shared/interview'
+import type { HistoryConsent, Interview, InterviewCommand, InterviewQuery, InterviewRelease } from '../shared/interview'
 import { refresh, useView } from './store'
 
 type Local<T> = T extends unknown ? Omit<T, 'operationId' | 'sessionId' | 'interviewId' | 'expectedRevision'> : never
@@ -14,7 +14,7 @@ function failure(error: unknown) {
 
 // Only local, explicit commands can lead to a model call. Reads after interruption
 // reconcile with the stored session without ever repeating a write or a request.
-export function useInterview(release: () => Promise<void>) {
+export function useInterview(releaseWorkspace: () => Promise<void>) {
   const backend = useView(state => state.backend)
   const [session, setSession] = useState<Interview>()
   const [pending, setPending] = useState<Pending>()
@@ -23,10 +23,21 @@ export function useInterview(release: () => Promise<void>) {
   const [notice, setNotice] = useState('')
   const [recover, setRecover] = useState<InterviewQuery>()
   const [started, setStarted] = useState(false)
+  const [cardsTaskId, setCardsTaskId] = useState<string>()
   const active = useRef<string | null>(null)
   const sequence = useRef(0)
   const locked = useRef(false)
   const current = useRef<InterviewQuery | undefined>(undefined)
+  const imported = useRef<InterviewRelease | undefined>(undefined)
+
+  async function release() {
+    const target = imported.current
+    if (target) {
+      await window.remna.releaseInterview(target)
+      if (target === imported.current) imported.current = undefined
+    }
+    await releaseWorkspace()
+  }
 
   useEffect(() => {
     if (backend === 'ready') {
@@ -35,11 +46,14 @@ export function useInterview(release: () => Promise<void>) {
       setSession(old => old && { ...old, paused: old.phase !== 'ended', grantId: null,
         context: { sources: [], fingerprint: '', canSummarize: false } })
       setStarted(false)
+      setCardsTaskId(undefined)
       setPending(undefined)
       locked.current = false
     }
     return () => {
       ++sequence.current
+      if (imported.current) void window.remna.releaseInterview(imported.current).catch(() => {})
+      imported.current = undefined
       if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
       active.current = null
       locked.current = false
@@ -47,6 +61,7 @@ export function useInterview(release: () => Promise<void>) {
   }, [backend])
 
   function reset() {
+    setCardsTaskId(undefined)
     setError('')
     setNotice('')
     setProgress(undefined)
@@ -79,9 +94,19 @@ export function useInterview(release: () => Promise<void>) {
     try {
       let snapshot = session
       if (command) {
+        if (command.action === 'import' || command.action === 'resumeImport') {
+          await releaseWorkspace()
+          if (!valid()) return
+        }
         const operation = { sessionId, expectedRevision: session?.revision ?? 0, operationId: crypto.randomUUID() }
-        const receipt = await window.remna.interviewCommand(command.action === 'create'
-          ? { ...operation, ...command } : { ...operation, interviewId, ...command })
+        const receipt = await window.remna.interviewCommand(command.action === 'import'
+          ? { ...operation, ...command, expectedRevision: 0 }
+          : command.action === 'create' ? { ...operation, ...command } : { ...operation, interviewId, ...command })
+        if (receipt.grantId) {
+          const target = { sessionId, interviewId, grantId: receipt.grantId }
+          if (!valid()) return void window.remna.releaseInterview(target).catch(() => {})
+          imported.current = target
+        }
         if (command.action === 'accept') await refresh().catch(() => {
           if (valid()) setError('已入库，请重新打开卡库以刷新列表')
         })
@@ -119,12 +144,16 @@ export function useInterview(release: () => Promise<void>) {
           expectedRevision: snapshot.revision, grantId: snapshot.grantId
         }, update => {
           if (!valid() || update.taskId !== active.current || update.method !== 'interview') return
-          if (update.type === 'started') setStarted(true)
+          if (update.type === 'started') {
+            setStarted(true)
+            if (action.action === 'cards') setCardsTaskId(taskId)
+          }
           if (update.type === 'progress') setProgress({ completed: update.completed, total: update.total })
         })
         if (!valid()) return
         await read({ sessionId, interviewId })
         if (!valid()) return
+        if (result.type !== 'completed') setCardsTaskId(undefined)
         if (result.type === 'failed') setError(result.message)
         else if (result.type === 'cancelled') setNotice('已停止，请核对已保存的进度。')
         else return true
@@ -133,6 +162,7 @@ export function useInterview(release: () => Promise<void>) {
       }
     } catch (err) {
       if (!valid()) return
+      setCardsTaskId(undefined)
       setError(command?.action === 'resume'
         ? '恢复失败，请重新选择原来的项目文件夹，并核对模型设置。'
         : failure(err))
@@ -161,9 +191,10 @@ export function useInterview(release: () => Promise<void>) {
   async function pause() {
     if (!active.current) return command({ action: 'pause' })
     // While a tool or model is running its revision may already be ahead of
-    // our snapshot. Release the exact workspace to revoke and cancel at once.
+    // our snapshot. Revoke the exact project or import grant to cancel at once.
     const token = ++sequence.current
     setPending('saving')
+    setCardsTaskId(undefined)
     setStarted(false)
     try {
       await release()
@@ -213,6 +244,6 @@ export function useInterview(release: () => Promise<void>) {
     if (session) return perform({ sessionId: session.sessionId, interviewId: session.interviewId }, { request })
   }
 
-  return { session, pending, started, progress, error, notice, recover, open, command, run, cancel, leave, pause }
+  return { session, pending, started, cardsTaskId, progress, error, notice, recover, open, command, run, cancel, leave, pause }
 }
 export type InterviewController = ReturnType<typeof useInterview>

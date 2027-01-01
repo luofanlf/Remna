@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, LoaderCircle, Pause } from 'lucide-react'
-import { Access, HistoryList, type Consent, type Controls } from './InterviewStart'
+import { Access, type Consent, type Controls } from './InterviewStart'
 import type { Interview } from '../shared/interview'
 import { useView } from './store'
 import { DirectionEditor } from './DirectionEditor'
@@ -180,7 +180,7 @@ function InterviewView({ session, ui, disabled, dirty, ...access }: SessionProps
   const { sessionInfo, phase, grantId } = session
   const asking = phase === 'answer' || phase === 'next'
   const ended = phase === 'ended'
-  const canStart = !sessionInfo.asking && !ended
+  const canEnd = !sessionInfo.asking && !ended
   const controls = { ui, disabled: disabled || !!confirm }
   const affected = '本会话共 ' + sessionInfo.count + ' 场面试，待审草稿 ' + sessionInfo.pending + ' 张。'
   useEffect(() => { dirty(modified || again) }, [modified, again, dirty])
@@ -212,7 +212,7 @@ function InterviewView({ session, ui, disabled, dirty, ...access }: SessionProps
     {session.unusedDirection && <small>提问已结束，最后一次调整未应用。</small>}
     {session.paused && <Access {...access} {...controls} />}
     {ended && <strong>会话已结束 · 仅供回看</strong>}
-    {canStart && grantId && !again && <button className="outline-btn" disabled={controls.disabled || modified}
+    {canEnd && !session.imported && grantId && !again && <button className="outline-btn" disabled={controls.disabled || modified}
       onClick={() => setAgain(true)}>在此会话再练一场</button>}
     {!asking && sessionInfo.asking && !ended && <small>本会话还有一场正在提问，请返回面试列表继续该场或结束提问。</small>}
     {again ? <div hidden={!grantId}>
@@ -231,7 +231,7 @@ function InterviewView({ session, ui, disabled, dirty, ...access }: SessionProps
       <button disabled={disabled || modified} onClick={() => setConfirm('delete')}>删除整个会话</button>
       {!ended && sessionInfo.summaries > 0 && <button disabled={disabled || modified}
         onClick={() => setConfirm('clearSummaries')}>清除摘要</button>}
-      {canStart && <button disabled={disabled || modified} onClick={() => setConfirm('end')}>结束整个会话</button>}
+      {canEnd && <button disabled={disabled || modified} onClick={() => setConfirm('end')}>结束整个会话</button>}
     </div>}
   </>
 }
@@ -262,9 +262,7 @@ export function InterviewPanel({ selecting, release, onDirty, ...access }: Props
       </span>
       {started && <button onClick={ui.cancel}>停止生成</button>}
     </div>}
-    {!session ? <>
-      <Access {...access} {...controls} />
-      <HistoryList {...controls} />
-    </> : <InterviewView key={session.interviewId} session={session} {...controls} {...access} dirty={onDirty} />}
+    {!session ? <Access {...access} {...controls} onDirty={onDirty} />
+      : <InterviewView key={session.interviewId} session={session} {...controls} {...access} dirty={onDirty} />}
   </div>
 }

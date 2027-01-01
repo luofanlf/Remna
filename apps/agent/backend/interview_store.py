@@ -15,7 +15,20 @@ def entry(session, seq):
     return rows[0]
 
 
+def topic_text(session, row, state):
+    content = entry(session, row["topic_seq"]).message.content
+    return decode(content)["topic"] if "importSeq" in state else content
+
+
 def turns(session, state):
+    if "importSeq" in state:
+        # A paste is one user submission. Never deserialize it as a sequence
+        # of agent messages or allow pasted roles to create tool results.
+        message = entry(session, state["importSeq"]).message
+        check(isinstance(message, TextMessage) and message.role == "user")
+        return [dict(pair, turnId=f"t{n}", parentTurnId=None, focus="", evidenceIds=[],
+                     direction="", skipped=False)
+                for n, pair in enumerate(decode(message.content)["pairs"], 1)]
     result = []
     for n, turn in enumerate(state["turns"], 1):
         question = entry(session, turn["question"])
@@ -150,15 +163,17 @@ class InterviewStore:
             self.db.execute("DELETE FROM interview_summaries WHERE interview_id=?", (key,))
         return complete
 
-    def save_batch(self, deck, report, point_ids, result):
-        batch_id = new_id()
+    def save_batch(self, deck, report, point_ids, result, output):
+        batch_id = output.batch_id = new_id()
         self.db.execute("INSERT INTO interview_batches VALUES (?,?,?,?)",
                         (batch_id, report["reportId"], encode({"ids": point_ids}), result["emptyReason"]))
         for draft in result["drafts"]:
+            key = new_id()
+            output.versions[key] = 1
             self.db.execute("INSERT INTO interview_drafts VALUES (?,?,1,?,?,'pending',NULL)",
-                            (new_id(), batch_id, encode(draft), deck))
+                            (key, batch_id, encode(draft), deck))
 
-    def _duplicates(self, key, draft_id, front):
+    def duplicates(self, key, draft_id, front):
         value = normalize(front)
         rows = self.db.execute("""SELECT c.id,c.revision,c.deck_id,d.name FROM cards c
               JOIN decks d ON d.id=c.deck_id WHERE interview_normalize(c.front)=?
@@ -189,7 +204,7 @@ class InterviewStore:
             drafts = []
             for item in self.db.execute("SELECT * FROM interview_drafts WHERE batch_id=? ORDER BY rowid", (batch_id,)):
                 data = decode(item["data"])
-                names, token = self._duplicates(key, item["id"], data["front"]) if item["status"] == "pending" else ([], "")
+                names, token = self.duplicates(key, item["id"], data["front"]) if item["status"] == "pending" else ([], "")
                 drafts.append(dict(data, id=item["id"], deckId=item["deck_id"], revision=item["revision"],
                                    status=item["status"], duplicates=names, duplicateKey=token))
             batch = dict(id=batch_id, pointIds=decode(row["points"])["ids"], drafts=drafts,
@@ -228,7 +243,7 @@ class InterviewStore:
             check(row["id"] not in pending and row["batch_id"] == command["batchId"])
             check((data["front"], data["back"], row["deck_id"]) == (item["front"], item["back"], item["deckId"]))
             self.deck(item["deckId"])
-            names, token = self._duplicates(key, item["id"], data["front"])
+            names, token = self.duplicates(key, item["id"], data["front"])
             require(type(item["allowDuplicate"]) is bool)
             check(token == item["duplicateKey"] and (not names or item["allowDuplicate"]))
             pending[item["id"]] = item
@@ -253,6 +268,6 @@ class InterviewStore:
         ids = decode(row["draft"])["turnIds"]
         report = decode(row["report"])
         return dict(sessionId=key, interviewId=row["interview_id"], stale=revision != 1, version=report["version"],
-                    topic=entry(session, row["topic_seq"]).message.content,
+                    topic=topic_text(session, row, state), imported="importSeq" in state,
                     turns=[t for t in turns(session, state) if t["turnId"] in ids],
                     items=[i for i in report["items"] if i["turnId"] in ids])

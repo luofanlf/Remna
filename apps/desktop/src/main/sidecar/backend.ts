@@ -70,7 +70,7 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
       return value
     }
 
-    async function upload(method: 'document.import' | 'draft.accept', data: Uint8Array, params: object) {
+    async function upload(method: 'document.import' | 'draft.accept' | 'draft.check', data: Uint8Array, params: object) {
       if (!(data instanceof Uint8Array) || !data.byteLength || data.byteLength > 50_000_000) {
         throw new TaskError('文件为空或超出大小限制')
       }
@@ -89,10 +89,10 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
       return upload('document.import', data, { title, format, expectedId })
     }
 
-    function acceptDrafts(params: Record<string, unknown>) {
+    function drafts(method: 'draft.accept' | 'draft.check', params: Record<string, unknown>) {
       const data = Buffer.from(JSON.stringify(params))
       return data.length > maxFrame - 512
-        ? upload('draft.accept', data, {}) : request('draft.accept', params, 60_000)
+        ? upload(method, data, {}) : request(method, params, 60_000)
     }
 
     const probes = new Map<string, string>()
@@ -140,7 +140,9 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
       configure: async (kind: Kind, update: Update) => settings.parse(await change(kind, update)),
       probe: async (update: Update, requestId: string = randomUUID()) =>
         z.string().parse(await change('text', update, requestId)),
-      transcribe, cancel, importDocument, acceptDrafts,
+      transcribe, cancel, importDocument,
+      acceptDrafts: (params: Record<string, unknown>) => drafts('draft.accept', params),
+      checkDrafts: (params: Record<string, unknown>) => drafts('draft.check', params),
       closed: rpc.closed, get stopped() { return rpc.stopped },
       health: () => request('health'),
       close: () => closing ??= rpc.close({ instanceId })

@@ -1,5 +1,5 @@
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 from .errors import require
 
 
@@ -9,6 +9,14 @@ def now_ms():
 
 def new_id():
     return str(uuid4())
+
+
+def uuid_value(key):
+    try:
+        require(isinstance(key, str) and str(UUID(key)) == key)
+    except ValueError:
+        require(False)
+    return key
 
 
 def fields(obj, required="", optional=""):

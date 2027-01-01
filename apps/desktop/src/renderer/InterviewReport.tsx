@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Interview, Report } from '../shared/interview'
 import { InterviewRecord } from './InterviewRecord'
 import { InterviewDrafts } from './InterviewDrafts'
+import { DraftChecks } from './DraftChecks'
 import type { InterviewController } from './useInterview'
 
 interface Props {
@@ -53,9 +54,14 @@ export function InterviewReport({ session, ui, disabled, modified, dirty }:
   const skipped = turns.filter(turn => turn.skipped)
   const extras = turns.filter(turn => turn.parentTurnId)
   const showDrafts = drafts && batch
+  const pendingDrafts = batch?.drafts.filter(item => item.status === 'pending') ?? []
+  const target = ui.cardsTaskId && session.grantId
+    ? { taskId: ui.cardsTaskId, sessionId, interviewId, grantId: session.grantId } : undefined
   const canReview = session.grantId && !!answered.length
   const generate = <div className="grid gap-2">
-    <small>复盘会将{partial ? '未完成部分的' : '全部已答题的'}原问答和相关依据发送给 {session.service}，可按需只读「{session.project}」补充依据。可能分批调用并计费。</small>
+    <small>复盘会将{partial ? '未完成部分的' : '全部已答题的'}原问答和相关依据发送给 {session.service}。
+      {session.imported ? '仅使用已导入的内容。未提供参考资料的题目无法核实，不能制卡。'
+        : '可按需只读「' + session.project + '」补充依据。'}可能分批调用并计费。</small>
     <button disabled={disabled} className={report ? 'outline-btn' : 'primary'} onClick={() => ui.run({ action: 'review' })}>
       {partial ? '继续复盘' : report ? '重新生成复盘' : '生成复盘'}
     </button>
@@ -69,6 +75,12 @@ export function InterviewReport({ session, ui, disabled, modified, dirty }:
         <button aria-pressed={drafts} disabled={disabled} onClick={() => setDrafts(true)}>草稿 {totalPending}</button>
       </div>}
     </div>
+    {!modified && (target || showDrafts) && <div hidden={ui.pending !== 'cards' && !showDrafts}>
+      <DraftChecks key={ui.cardsTaskId ?? batch?.id + ':' + session.revision} running={ui.pending === 'cards'} target={target}
+        cards={pendingDrafts} batchId={batch?.id}
+        recheck={batch && pendingDrafts.length && !disabled
+          ? () => ({ sessionId, interviewId, batchId: batch.id }) : undefined} />
+    </div>}
     {showDrafts ? <>
       {batches.length > 1 && <label>制卡批次<select value={batch.id} disabled={disabled || modified}
         onChange={event => ui.open({ sessionId, interviewId, batchId: event.target.value })}>

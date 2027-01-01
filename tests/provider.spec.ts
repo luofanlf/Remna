@@ -30,6 +30,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
   const end = 'data: [DONE]\n\n'
   const directions: string[] = []
   let secondSections = 0
+  let finishDocument!: () => void
   let releaseSection!: () => void
   const paused = new Promise<void>(resolve => { releaseSection = resolve })
   const server = createServer(async (req, res) => {
@@ -76,6 +77,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
         quote: second ? '写命令' : '快照', back: second ? '写命令' : '快照📚示例'
       }]
       if (second) {
+        if (secondSections === 3) await new Promise<void>(resolve => { finishDocument = resolve; res.once('close', resolve) })
         res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ cards }) } }] }))
         return
       }
@@ -322,6 +324,8 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           const firstBack = page.getByRole('textbox', { name: '背面' }).first()
           await expect(firstBack).toHaveValue('快照📚示例')
           await firstBack.fill('编辑后的答案')
+          await button('完成后检查重复题').click()
+          await expect(button('撤销预约')).toBeEnabled()
           await button('停止生成').click()
           await expect(button('继续生成')).toBeVisible()
           releaseSection()
@@ -329,6 +333,13 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await expect(page.getByRole('alert')).toContainText('503')
           await expect(firstBack).toHaveValue('编辑后的答案')
           await button('继续生成').click()
+          await expect.poll(() => !!finishDocument).toBe(true)
+          await button('完成后检查重复题').click()
+          await expect(button('撤销预约')).toBeEnabled()
+          finishDocument()
+          await expect(page.getByText('已检查 1 张 · 疑似重复 0 张')).toBeVisible()
+          await button('重新查重').click()
+          await expect(page.getByText('已检查 2 张 · 疑似重复 0 张')).toBeVisible()
           await expect(button('确认入库 2 张')).toBeEnabled()
           await page.getByRole('checkbox').last().uncheck()
           expect(firstSections).toBe(1)

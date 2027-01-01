@@ -1,5 +1,5 @@
 """Turn a trusted action into one cancellable job. No RPC, SQL or provider protocol."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from agent_core import Agent, AgentRun
@@ -10,6 +10,14 @@ from .workspace import Workspace
 from .session import Sessions
 
 
+@dataclass
+class DraftOutput:
+    # Ephemeral references only. Never expose them in progress or task events.
+    target: dict
+    versions: dict = field(default_factory=dict)
+    batch_id: Optional[str] = None
+
+
 @dataclass(frozen=True)
 class Job:
     scope: str
@@ -18,6 +26,7 @@ class Job:
     steering: Optional[Steering] = None
     document_id: Optional[str] = None
     on_finish: Optional[Callable] = None
+    drafts: Optional[DraftOutput] = None
 
     def abort(self):
         self.agent.abort()
@@ -109,6 +118,7 @@ class LearningAgent:
         rounds = actions.GENERATE_CARDS.rounds
         run = AgentRun(run_id, remaining * rounds, remaining * (rounds + 1))
         agent = self._agent(run, material.authorize)
+        output = DraftOutput(dict(documentId=material.key))
         directions = Steering(material.instruction, material.completed + 1 if remaining else None)
 
         async def execute(progress):
@@ -120,8 +130,8 @@ class LearningAgent:
                 section = material.current()
                 cards = await actions.generate(agent, section)
                 run.check()
-                completed = material.commit(section, cards, run.check)
+                completed = material.commit(section, cards, run.check, output.versions)
                 progress(completed, material.total)
             return {}
 
-        return Job("cards.generate", agent, execute, directions, material.key)
+        return Job("cards.generate", agent, execute, directions, material.key, drafts=output)

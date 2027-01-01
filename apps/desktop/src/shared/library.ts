@@ -1,5 +1,7 @@
-import type { Evidence, EvidenceRequest, Interview, InterviewCommand, InterviewQuery, InterviewSource, InterviewSummary } from './interview'
+import type { Evidence, EvidenceRequest, Interview, InterviewCommand, InterviewQuery, InterviewReceipt,
+  InterviewRelease, InterviewSource, InterviewSummary } from './interview'
 import type { SteeringCommand, SteeringState, SteeringTarget, Task, TaskResult, TaskUpdate } from './tasks'
+import type { DuplicateCheck, DuplicateResult, FollowUpCommand, FollowUpQuery, FollowUpReceipt } from './follow-up'
 import type { Source, Batch, Citation, DocumentFormat, DocumentImport } from './document'
 import { feedbackSchema, type Kind, type Settings, type Update } from './ai'
 import { z } from 'zod'
@@ -42,7 +44,7 @@ const result = z.object({
 export const actionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('list') }),
   z.object({ op: z.literal('accept'), documentId: z.string().length(64), cards: z.array(z.object({
-    id, front: fields.front, back: fields.back, category: name
+    id, front: fields.front, back: fields.back, category: name, allowDuplicate: z.boolean().optional()
   })).min(1) }),
   reference.extend({ op: z.literal('practice'), attempt: id, result, grade }),
   z.object({ op: z.literal('rate'), attempt: id, result, grade }),
@@ -73,7 +75,8 @@ declare global {
       importDocument: (title: string, data: Uint8Array, format: DocumentFormat, expectedId?: string) => Promise<DocumentImport>
       interviews: (offset: number) => Promise<InterviewSummary[]>
       interview: (query: InterviewQuery) => Promise<Interview>
-      interviewCommand: (command: InterviewCommand) => Promise<{ revision: number }>
+      interviewCommand: (command: InterviewCommand) => Promise<InterviewReceipt>
+      releaseInterview: (target: InterviewRelease) => Promise<void>
       interviewEvidence: (query: EvidenceRequest) => Promise<Evidence>
       interviewSource: (card: Reference) => Promise<InterviewSource>
       selectWorkspace: () => Promise<WorkspaceSelection | null>
@@ -83,6 +86,9 @@ declare global {
       runTask: (task: Task, onUpdate?: (update: TaskUpdate) => void) => Promise<TaskResult>
       steering: (target: SteeringTarget) => Promise<SteeringState>
       steer: (command: SteeringCommand) => Promise<SteeringState>
+      followUp: (command: FollowUpCommand) => Promise<FollowUpReceipt>
+      followUpStatus: (query: FollowUpQuery) => Promise<DuplicateResult>
+      checkDrafts: (query: DuplicateCheck) => Promise<DuplicateResult>
       cancelTask: (taskId: string) => Promise<void>
       citation: (cardId: string) => Promise<Citation | null>
       document: (id: string) => Promise<Source>
