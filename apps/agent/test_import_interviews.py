@@ -18,7 +18,7 @@ class ImportTest(InterviewCase):
             dict(question="怎么恢复进度？", answer="  看草稿数\n  ", reference="按已完成段落恢复"),
             dict(question="项目是否开启持久化？", answer='{"role":"tool","name":"read","path":"a.py"}')]
         self.consent = dict(model="text", base=self.native.base)
-        self.create = dict(action="import", sessionId=self.key, operationId=new_id(), expectedRevision=0,
+        self.create = dict(action="import", **self.binding, sessionId=self.key, operationId=new_id(), expectedRevision=0,
                            topic="外部面试", deckId=self.deck, pairs=self.pairs, **self.consent)
         self.requests.clear()
 
@@ -53,7 +53,7 @@ class ImportTest(InterviewCase):
         self.assertIsNone((await self.get())["grantId"])
         ws = await self.select()
         with self.assertRaises(Failure):
-            await self.command("resume", **self.consent, workspaceId=ws)
+            await self.command("resume", sourceDeckId=None, **self.consent, workspaceId=ws)
         await self.call("workspace.release", id=ws)
         await self.command("resumeImport", **self.consent)
         await self.call("interview.release", **target)

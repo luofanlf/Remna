@@ -3,10 +3,15 @@ from hashlib import sha256
 
 from ai import ModelResponse, TextMessage, ToolResult
 from ai.codec import decode, encode
-from learning_agent.interview import normalize
+from learning_agent.interview import card_search, normalize
+from learning_agent.tools import clip
 from .errors import check, require
-from .inputs import fields, identifier, integer, new_id, now_ms, reference, text
+from .inputs import fields, identifier, integer, new_id, now_ms, reference, text, uuid_value
 from .library import insert_card
+
+INTERVIEW_ROWS = """SELECT i.*,s.project_id,s.workspace_name,s.source_deck_id,p.name project_name
+    FROM interviews i JOIN interview_session_projects s ON s.session_id=i.session_id
+    JOIN interview_projects p ON p.id=s.project_id """
 
 
 def entry(session, seq):
@@ -53,12 +58,31 @@ class InterviewStore:
         db.create_function("interview_normalize", 1, normalize)
 
     def load(self, key, session_id):
-        row = self.db.execute("SELECT * FROM interviews WHERE id=? AND session_id=?", (key, session_id)).fetchone()
+        row = self.db.execute(INTERVIEW_ROWS + "WHERE i.id=? AND i.session_id=?", (key, session_id)).fetchone()
         check(row)
         return row, decode(row["state"])
 
     def save(self, key, state):
         check(self.db.execute("UPDATE interviews SET state=? WHERE id=?", (encode(state), key)).rowcount)
+
+    def card_tools(self, row):
+        deck = row["source_deck_id"]
+        if not deck:
+            return ()
+
+        def search(args):
+            word, offset = args["keyword"], args["offset"]
+            # No deck selector, study history, source documents or unrelated card IDs.
+            rows = self.db.execute("""SELECT front,back FROM cards WHERE deck_id=?
+                AND (?='' OR instr(remna_lower(front),?) OR instr(remna_lower(back),?))
+                ORDER BY rowid LIMIT 4 OFFSET ?""", (deck, word, word, word, offset)).fetchall()
+            items = []
+            for front, back in rows[:3]:
+                question, answer = clip(front, 400), clip(back, 1200)
+                items.append(dict(front=question, back=answer, partial=question != front or answer != back))
+            return dict(items=items, nextOffset=offset+3 if len(rows) > 3 else None)
+
+        return (card_search(search),)
 
     def create(self, key, head, topic, project, deck, state):
         check(not self.db.execute("SELECT 1 FROM interviews WHERE id=?", (key,)).fetchone())
@@ -221,6 +245,11 @@ class InterviewStore:
     def deck(self, deck):
         check(self.db.execute("SELECT 1 FROM decks WHERE id=?", (identifier(deck),)).fetchone())
         return deck
+
+    def destination(self, deck):
+        # Creating a project or a draft need not create a flashcard category.
+        # Editing and accepting a draft still require an existing category.
+        return "" if deck == "" else self.deck(uuid_value(deck))
 
     def modify(self, key, command):
         row = self._pending(key, command)

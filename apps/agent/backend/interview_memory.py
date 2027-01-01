@@ -6,9 +6,11 @@ from learning_agent.interview_context import next_question
 from .interview_store import entry, turns
 
 
-def definitions(learning, session):
+def definitions(learning, session, tools):
     workspace = session.grant.workspace
-    return tuple(t.definition for t in learning.workspace_tools(workspace.id)) if workspace else ()
+    if workspace:
+        tools += learning.workspace_tools(workspace.id)
+    return tuple(t.definition for t in tools)
 
 
 def question(store, session, row, state, direction):
@@ -65,7 +67,7 @@ def prepare(learning, store, session, row, state, queue, grant_id):
         pending = queue.state.pending
         direction = queue.state.active if pending is None else pending
         prompt = question(store, session, row, state, direction)
-        tools = definitions(learning, session)
+        tools = definitions(learning, session, store.card_tools(row))
         estimate = prompt.estimate(tools)
         minimum = prompt.estimate(tools, required_only=True)
     scope = [session.head.id, row["id"], session.head.revision, grant_id]
