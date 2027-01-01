@@ -4,6 +4,11 @@ from .inputs import fields, integer, new_id, text, uuid_value
 from .store import transaction
 
 
+def check_question_source(db, workspace, deck):
+    # A deck can outlive its last card. Check the session binding, not today's project defaults.
+    check(workspace or db.execute("SELECT 1 FROM cards WHERE deck_id=?", (deck,)).fetchone())
+
+
 def project_info(row):
     return dict(id=row["id"], name=row["name"], revision=row["revision"],
                 workspaceName=row["workspace_name"], sourceDeckId=row["source_deck_id"],
@@ -77,7 +82,7 @@ class InterviewProjects:
             label, deck = project["workspace_name"], project["source_deck_id"]
             if deck is not None:
                 check(self.db.execute("SELECT 1 FROM decks WHERE id=?", (deck,)).fetchone())
-            check(head.workspace or self.db.execute("SELECT 1 FROM cards WHERE deck_id=?", (deck,)).fetchone())
+            check_question_source(self.db, head.workspace, deck)
         self.db.execute("INSERT INTO interview_session_projects VALUES (?,?,?,?)",
                         (head.id, project["id"], label, deck))
         return project["name"]

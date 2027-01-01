@@ -20,7 +20,7 @@ interface SessionProps extends Controls {
 
 // This form is mounted only while waiting for an explicit request. A new
 // preview, pause or submission discards both choices, even on a failed run.
-function NextQuestion({ session, ui, disabled }: Controls & { session: Interview }) {
+function NextQuestion({ session, ui, disabled, canAsk }: Controls & { session: Interview; canAsk: boolean }) {
   const { sources, fingerprint, canSummarize } = session.context
   const [include, setInclude] = useState(false)
   const [summarize, setSummarize] = useState(false)
@@ -29,7 +29,7 @@ function NextQuestion({ session, ui, disabled }: Controls & { session: Interview
     else void ui.run({ action: 'next' })
   }
   return <>
-    {!!sources.length && <fieldset disabled={disabled} className="project-note grid gap-2">
+    {canAsk && !!sources.length && <fieldset disabled={disabled} className="project-note grid gap-2">
       <label className="project-point">
         <input type="checkbox" checked={include} onChange={event => {
           setInclude(event.target.checked)
@@ -57,7 +57,7 @@ function NextQuestion({ session, ui, disabled }: Controls & { session: Interview
     </fieldset>}
     <footer>
       <button className="quiet mr-auto" disabled={disabled} onClick={() => ui.command({ action: 'stop' })}>结束提问</button>
-      <button className="primary" disabled={disabled} onClick={ask}>
+      <button className="primary" disabled={disabled || !canAsk} onClick={ask}>
         {session.turns.length ? '继续提问' : '请求首题'}
       </button>
     </footer>
@@ -110,7 +110,7 @@ function Conversation({ turns }: { turns: Turn[] }) {
   </div>
 }
 
-function Questions({ session, disabled, ui, dirty }: SessionProps) {
+function Questions({ session, disabled, ui, dirty, canAsk }: SessionProps & { canAsk: boolean }) {
   const [answer, setAnswer] = useState('')
   const [recording, setRecording] = useState(false)
   const [editingDirection, setEditingDirection] = useState(false)
@@ -129,7 +129,7 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
 
   function skipOrStop(action: 'skip' | 'stop') {
     if (answer.trim() && action !== discard) return setDiscard(action)
-    if (action === 'skip' && current) void ui.command({ action, turnId: current.turnId }, true)
+    if (action === 'skip' && current) void ui.command({ action, turnId: current.turnId }, canAsk)
     else void ui.command({ action: 'stop' })
   }
 
@@ -157,10 +157,10 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
         <InterviewVoice key={[sessionId, interviewId, current.turnId, grantId].join('/')} setBusy={setRecording}
           append={text => setAnswer(previous => previous ? previous + ' ' + text : text)} />}
     </div>}
-    {grantId && !!remaining && <DirectionEditor key={grantId} sessionId={sessionId} interviewId={interviewId} grantId={grantId}
+    {grantId && canAsk && !!remaining && <DirectionEditor key={grantId} sessionId={sessionId} interviewId={interviewId} grantId={grantId}
       onEditing={setEditingDirection} completed={session.revision} started={ui.started} prepared={ui.pending === 'next' && ui.progress?.completed === 1} />}
     {grantId && !ui.pending && <>
-      {!current ? <NextQuestion key={session.context.fingerprint} ui={ui} disabled={disabled} session={session} />
+      {!current ? <NextQuestion key={session.context.fingerprint} ui={ui} disabled={disabled} session={session} canAsk={canAsk} />
         : discard ? <div className="row setup-note">
         <small>当前回答尚未提交，确定要放弃吗？</small>
         <button onClick={() => setDiscard(undefined)}>继续编辑</button>
@@ -168,9 +168,9 @@ function Questions({ session, disabled, ui, dirty }: SessionProps) {
       </div> : <footer>
         <button className="quiet mr-auto" disabled={disabled || recording} onClick={() => skipOrStop('stop')}>结束提问</button>
         <button disabled={disabled || recording} onClick={() => skipOrStop('skip')}>跳过这题</button>
-        <button disabled={!canSubmit} className={remaining ? 'outline-btn' : 'primary'}
+        <button disabled={!canSubmit} className={remaining && canAsk ? 'outline-btn' : 'primary'}
           onClick={() => ui.command({ action: 'answer', turnId: current.turnId, text: answer, finish: true })}>提交并结束</button>
-        {!!remaining && <button className="primary" disabled={!canSubmit}
+        {!!remaining && <button className="primary" disabled={!canSubmit || !canAsk}
           onClick={() => ui.command({ action: 'answer', turnId: current.turnId, text: answer, finish: false }, true)}>提交并继续</button>}
       </footer>}
     </>}
@@ -193,6 +193,7 @@ function InterviewView({ session, ui, disabled, dirty, rounds, ...access }: Sess
   const [tab, setTab] = useState<'interview' | 'review' | 'cards'>()
   const { sessionInfo, phase, grantId, sessionId, projectId } = session
   const source = useView(state => state.library.decks.find(deck => deck.id === session.sourceDeckId))
+  const empty = !session.workspaceName && source?.total === 0
   const asking = phase === 'answer' || phase === 'next'
   const stage = asking ? 'interview' : tab ?? 'review'
   const ended = phase === 'ended'
@@ -237,14 +238,15 @@ function InterviewView({ session, ui, disabled, dirty, rounds, ...access }: Sess
       <small className="truncate" title={session.service}>{session.service}</small>
     </div>
     {session.unusedDirection && <small>提问已结束，最后一次调整未应用。</small>}
+    {!ended && empty && <small role="alert">关联分类已无卡片，无法继续出题。请在闪卡空间为该分类添加卡片。</small>}
     {session.paused && <Access {...access} {...controls} />}
     {ended && <strong>会话已结束 · 仅供回看</strong>}
     {canEnd && !session.imported && grantId && !again && <button className="outline-btn justify-self-start"
-      disabled={locked} onClick={() => setAgain(true)}>在此会话再练一场</button>}
+      disabled={locked || empty} onClick={() => setAgain(true)}>在此会话再练一场</button>}
     {!asking && sessionInfo.asking && !ended && <small>本会话还有一场正在提问，请切换到该场继续或结束提问。</small>}
     {again ? <div hidden={!grantId}>
       <Access {...access} {...controls} cancelAgain={() => setAgain(false)} />
-    </div> : asking ? <Questions session={session} {...controls} dirty={setModified} />
+    </div> : asking ? <Questions session={session} {...controls} dirty={setModified} canAsk={!empty} />
       : stage === 'interview' ? <>
         <Conversation turns={session.turns} />
         <footer><button disabled={locked} className="primary" onClick={() => setTab('review')}>查看复盘</button></footer>

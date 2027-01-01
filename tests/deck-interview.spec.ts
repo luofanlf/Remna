@@ -15,6 +15,70 @@ const point = '快照的时效性'
 const front = '仅靠定时快照，断电会损失哪些写入？'
 const back = '上次成功快照之后的写入可能丢失。'
 
+test('仅关联分类的会话在最后一张卡删除后不再出题，补卡后可以恢复', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'remna-empty-source-'))
+  let requests = 0
+  const server = createServer((req, res) => {
+    req.resume()
+    requests++
+    res.writeHead(503).end()
+  })
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const app = await launchInterview(profile)
+    try {
+      const page = await app.firstWindow()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const main = page.getByRole('main', { name: 'AI 面试' })
+      const addCard = async () => {
+        await button('新建卡片').click()
+        await page.getByLabel('正面').fill('RDB 是什么？')
+        await page.getByLabel('背面').fill(source)
+        await button('保存').click()
+        await expect(button('数据库 1')).toBeVisible()
+      }
+      const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/v1'
+      await configureText(page, base, 'mock-cards', crypto.randomUUID())
+      await button('创建第一个分类').click()
+      await page.getByLabel('分类名称').fill('数据库')
+      await button('保存').click()
+      await addCard()
+      await button('AI 面试').click()
+      await main.getByLabel('项目名称').fill('后端专项')
+      await main.getByLabel('关联卡片分类').selectOption({ label: '数据库' })
+      await button('创建项目').click()
+      await main.getByRole('button', { name: '新建会话', exact: true }).click()
+      await main.getByLabel('面试主题').fill(topic)
+      await button('确认开始面试').click()
+      await expect(button('请求首题')).toBeEnabled()
+      expect(requests).toBe(1)
+      await button('闪卡').click()
+      await button('数据库 1').click()
+      await page.getByText('RDB 是什么？', { exact: true }).click()
+      await button('编辑卡片').click()
+      await button('删除卡片').click()
+      await button('确认删除').click()
+      await expect(button('数据库 0')).toBeVisible()
+      await button('AI 面试').click()
+      await button(topic).click()
+      await expect(main).toContainText('关联分类已无卡片')
+      await expect(button('确认恢复面试')).toBeDisabled()
+      await button('闪卡').click()
+      await addCard()
+      await button('AI 面试').click()
+      await button(topic).click()
+      await button('确认恢复面试').click()
+      await expect(button('请求首题')).toBeEnabled()
+      expect(requests).toBe(1)
+    } finally { await app.close() }
+  } finally {
+    server.closeAllConnections()
+    server.close()
+    await rm(profile, { recursive: true, force: true })
+  }
+})
+
 test('只从关联分类取题，切换项目须重新授权，审核时另选目标分类', async ({}, info) => {
   const profile = await mkdtemp(join(tmpdir(), 'remna-deck-interview-'))
   const key = crypto.randomUUID()

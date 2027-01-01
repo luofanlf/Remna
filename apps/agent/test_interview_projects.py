@@ -134,6 +134,43 @@ class ProjectTest(InterviewCase):
         self.assertEqual(evidence["result"]["items"][0]["back"], "原始参考答案")
         self.assertEqual(evidence["tool"], "search_cards")
 
+    async def test_empty_source_blocks_new_questions_but_keeps_review_and_recovery(self):
+        await self.create_session(await self.save())
+        await self.call("card.delete", **self.source)
+        with self.assertRaises(Failure):
+            await self.run_job("next")
+        await self.command("pause")
+        consent = dict(sourceDeckId=self.deck, base=self.native.base, model="text")
+        with self.assertRaises(Failure):
+            await self.command("resume", **consent)
+        self.assertFalse(self.requests)
+        card = await self.call("card.create", deckId=self.deck, front="进度", back="原始参考答案")
+        await self.command("resume", **consent)
+        await self.run_job("next", search(), self.respond)
+        await self.command("pause")
+        await self.call("card.delete", **card)
+        await self.command("resume", **consent)
+        await self.answer()
+        with self.assertRaises(Failure):
+            await self.run_job("next")
+        self.assertEqual(len(self.requests), 2)
+        await self.command("stop")
+        reviewed = await self.run_job("review", self.report())
+        self.assertIn("原始参考答案", str(self.requests[-1]))
+        with self.assertRaises(Failure):
+            await self.again()
+        self.assertEqual((await self.get())["revision"], reviewed["revision"])
+        self.assertEqual(len(self.requests), 3)
+
+    async def test_workspace_still_supplies_questions_when_the_deck_empties(self):
+        project = await self.save(workspaceId=await self.select())
+        await self.create_session(project, workspaceId=await self.select())
+        await self.call("card.delete", **self.source)
+        await self.question()
+        await self.answer(finish=True)
+        await self.again()
+        await self.question()
+
     async def test_empty_deck_and_limited_pages(self):
         empty = (await self.call("deck.create", name="空分类"))["id"]
         with self.assertRaises(Failure):

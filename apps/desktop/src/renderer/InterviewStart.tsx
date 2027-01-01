@@ -39,7 +39,9 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
   const { workspace, pick, release } = directory
   const missing = !!sourceDeckId && !source
   const noSource = !session?.imported && !workspaceName && !sourceDeckId
-  const empty = !resume && !workspaceName && source?.total === 0
+  // An existing question or answer can still be submitted or reviewed.
+  const empty = !workspaceName && source?.total === 0 &&
+    (!resume || (session.phase === 'next' && !session.turns.length))
   const blocked = missing || noSource || empty || (!again && !!workspaceName && !workspace)
   const version = { projectId: project.id, projectRevision: project.revision }
 
@@ -118,7 +120,7 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
           {sourceDeckId && <div><Layers />{source ? '卡片分类 · ' + source.name + ' · ' + source.total + ' 张' : '原分类已删除'}</div>}
         </div>
         {missing && <small role="alert">{resume ? '原分类已删除，仅可回看本机记录。' : '请先在项目设置更换或解除原分类。'}</small>}
-        {empty && <small role="alert">该分类尚无卡片，请先添加卡片或关联本地代码仓库。</small>}
+        {!session && empty && <small role="alert">该分类尚无卡片，请先添加卡片或关联本地代码仓库。</small>}
         {noSource && <small>请先关联本地代码仓库或卡片分类，也可以直接导入已有问答。</small>}
       </div>}
       {again ? <footer>

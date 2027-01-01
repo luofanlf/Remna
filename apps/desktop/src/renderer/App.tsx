@@ -63,7 +63,10 @@ export function App() {
   </button>
 
   return <div className="shell">
-    {interview ? <InterviewSpace showCards={() => setInterview(false)} /> : <Sidebar switchSpace={() => setInterview(true)}>
+    {interview ? <InterviewSpace showCards={() => setInterview(false)} /> : <Sidebar switchSpace={() => {
+      setInterview(true)
+      reload()
+    }}>
       <button className="create-ai" onClick={() => setImporting(true)}><Sparkles />AI 制卡</button>
       <nav aria-label="分类">
         <button aria-pressed={!deckId} onClick={() => openScope({ deckId: null })}>

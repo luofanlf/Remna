@@ -8,7 +8,7 @@ from learning_agent.interview import LIMIT
 from learning_agent.session import Operation
 from .errors import check, require
 from .inputs import fields, integer, new_id, page, size, text, uuid_value
-from .interview_projects import InterviewProjects
+from .interview_projects import InterviewProjects, check_question_source
 from .interview_store import INTERVIEW_ROWS, topic_text, turns
 from .interview_runs import InterviewRun
 from .interview_memory import prepare
@@ -181,6 +181,8 @@ class Interviews:
                 check(workspace or row["source_deck_id"])
                 if row["source_deck_id"]:
                     self.store.deck(row["source_deck_id"])
+                if state["phase"] == "next" and not state["turns"]:
+                    check_question_source(self.db, workspace, row["source_deck_id"])
             state["service"] = label
             check(not session.receipt(op.id))
             session.resume(op, config["version"], workspace, share_history=True, signature=signature,
@@ -199,6 +201,7 @@ class Interviews:
     def _again(self, session, op, signature, p, row, state):
         self.directions(session.head.id, row["id"], uuid_value(p["grantId"]))
         check("importSeq" not in state and not self.store.info(session.head.id)["asking"])
+        check_question_source(self.db, session.head.workspace, row["source_deck_id"])
         new = uuid_value(p["newInterviewId"])
         deck = self.store.destination(p["deckId"])
         initial = dict(phase="next", turns=[], service=state["service"])

@@ -8,6 +8,7 @@ from learning_agent.compaction import covered_all
 from learning_agent.session import Operation, PreparedInput
 from .errors import check, require
 from .inputs import integer, new_id
+from .interview_projects import check_question_source
 from .interview_store import turns
 from .interview_memory import definitions, prepare, question, save_summaries
 
@@ -49,6 +50,7 @@ class InterviewRun:
 
     def _question(self):
         check(self.state["phase"] == "next" and len(self.turns) < LIMIT)
+        check_question_source(self.store.db, self.session.head.workspace, self.row["source_deck_id"])
         if "history" in self.params:
             self.plan = self._plan()
             consent = self.params["history"]
