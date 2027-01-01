@@ -80,4 +80,49 @@ MIGRATIONS = (
     );
     CREATE INDEX drafts_by_batch ON interview_drafts(batch_id);
     CREATE INDEX batches_by_report ON interview_batches(report_id);""",
+    # Rebuild the FK chain from the leaves up. Each v8 interview keeps its
+    # session UUID as its first interview ID, even on the trial copy.
+    """ALTER TABLE interview_drafts RENAME TO old_drafts;
+    ALTER TABLE interview_batches RENAME TO old_batches;
+    ALTER TABLE interview_reports RENAME TO old_reports;
+    ALTER TABLE interviews RENAME TO old_interviews;
+    CREATE TABLE interviews (
+      id TEXT PRIMARY KEY NOT NULL,
+      session_id TEXT NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
+      number INTEGER NOT NULL CHECK(number > 0), topic_seq INTEGER NOT NULL,
+      created_at INTEGER NOT NULL, project TEXT NOT NULL, deck_id TEXT NOT NULL,
+      state TEXT NOT NULL, UNIQUE(session_id,number), UNIQUE(session_id,topic_seq),
+      FOREIGN KEY(session_id,topic_seq) REFERENCES session_messages(session_id,seq) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX one_open_interview ON interviews(session_id)
+      WHERE json_extract(state,'$.phase') IN ('next','answer');
+    CREATE TABLE interview_reports (
+      id TEXT PRIMARY KEY NOT NULL, interview_id TEXT NOT NULL REFERENCES interviews(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL, complete INTEGER NOT NULL, data TEXT NOT NULL, frozen_revision INTEGER NOT NULL,
+      UNIQUE(interview_id,version)
+    );
+    CREATE TABLE interview_batches (
+      id TEXT PRIMARY KEY NOT NULL, report_id TEXT NOT NULL REFERENCES interview_reports(id) ON DELETE CASCADE,
+      points TEXT NOT NULL, empty_reason TEXT
+    );
+    CREATE TABLE interview_drafts (
+      id TEXT PRIMARY KEY NOT NULL, batch_id TEXT NOT NULL REFERENCES interview_batches(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL, data TEXT NOT NULL, deck_id TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending','rejected','accepted')), card_id TEXT UNIQUE
+    );
+    INSERT INTO interviews SELECT session_id,session_id,1,1,created_at,project,deck_id,state FROM old_interviews ORDER BY rowid;
+    INSERT INTO interview_reports SELECT * FROM old_reports ORDER BY rowid;
+    INSERT INTO interview_batches SELECT * FROM old_batches ORDER BY rowid;
+    INSERT INTO interview_drafts SELECT * FROM old_drafts ORDER BY rowid;
+    DROP TABLE old_drafts;
+    DROP TABLE old_batches;
+    DROP TABLE old_reports;
+    DROP TABLE old_interviews;
+    CREATE INDEX drafts_by_batch ON interview_drafts(batch_id);
+    CREATE INDEX batches_by_report ON interview_batches(report_id);
+    CREATE TABLE interview_summaries (
+      interview_id TEXT PRIMARY KEY NOT NULL REFERENCES interviews(id) ON DELETE CASCADE,
+      report_id TEXT NOT NULL REFERENCES interview_reports(id) ON DELETE CASCADE,
+      fingerprint TEXT NOT NULL, data TEXT NOT NULL
+    );""",
 )

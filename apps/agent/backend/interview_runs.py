@@ -1,4 +1,4 @@
-"""Resolve trusted message references and atomically publish one verified skill result at a time."""
+"""Resolve trusted message references and atomically publish one verified result at a time."""
 from dataclasses import replace
 
 from learning_agent.agent import Job
@@ -14,8 +14,8 @@ class InterviewRun:
     def __init__(self, learning, store, session, queue, op, signature, params):
         self.learning, self.store, self.session, self.queue = learning, store, session, queue
         self.op, self.signature, self.params = op, signature, params
-        self.key, self.grant = session.head.id, session.grant
-        self.row, self.state = store.load(self.key)
+        self.key, self.grant = params["interviewId"], session.grant
+        self.row, self.state = store.load(self.key, session.head.id)
         self.turns = turns(session, self.state)
         self.action = params["action"]
         self.published = False
@@ -37,7 +37,7 @@ class InterviewRun:
         self.frozen = self.queue.state
         self.direction = self.queue.freeze(number, number + 1 if number < LIMIT else None)
         history = [self.store.question_history(self.session, r) for r in self.state["turns"]]
-        return [next_question(entry(self.session, 1), self.direction, self.turns, history, self._groups)]
+        return [next_question(entry(self.session, self.row["topic_seq"]), self.direction, self.turns, history, self._groups)]
 
     def _groups(self, refs, *, selected_only=False):
         return list(self.store.groups(self.session, refs, selected_only=selected_only).values())
@@ -66,7 +66,7 @@ class InterviewRun:
     def _publish(self, prompt, head, row):
         # Called inside SessionHistory.commit after its compare-and-append check.
         self._authorize()
-        check(self.store.load(self.key)[1] == self.state)
+        check(self.store.load(self.key, self.session.head.id)[1] == self.state)
         result = prompt.result
         if self.action == "next":
             self.state.update(start=self.session.context_start, truncated=self.session.truncated)
@@ -90,7 +90,7 @@ class InterviewRun:
         self.published = True
 
     def _prepare(self, prompt, op):
-        value = PreparedInput(self.key, op, self.signature, "interview." + self.action, prompt.select,
+        value = PreparedInput(self.session.head.id, op, self.signature, "interview." + self.action, prompt.select,
                               lambda head, row: self._publish(prompt, head, row))
         return self.learning.prompt(self.op.id, prompt.skill(self._authorize, self.session), value)
 
@@ -120,4 +120,4 @@ class InterviewRun:
                     progress(self.covered, len(self.total))
             return {}
 
-        return Job(self.key, first.agent, execute, on_finish=self._finish)
+        return Job(self.session.head.id, first.agent, execute, on_finish=self._finish)

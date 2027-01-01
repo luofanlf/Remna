@@ -54,6 +54,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         (self.project / "a.py").write_text("completed_sections = 1")
         (self.project / "b.py").write_text("secret_unselected = 2")
         self.key = new_id()
+        self.interview = self.key
         self.requests = []
         self.replies = []
         self.refs = []
@@ -95,17 +96,17 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         return (await self.call("workspace.select", directory=str(path or self.project)))["id"]
 
     async def get(self, **params):
-        return await self.call("interview.get", sessionId=self.key, **params)
+        return await self.call("interview.get", sessionId=self.key, interviewId=self.interview, **params)
 
     async def command(self, action, **data):
-        return await self.call("interview.command", action=action, sessionId=self.key, operationId=new_id(),
+        return await self.call("interview.command", action=action, sessionId=self.key, interviewId=self.interview, operationId=new_id(),
                                expectedRevision=(await self.get())["revision"], **data)
 
     async def run_job(self, action, *outputs, expected="completed", **params):
         s = await self.get()
         key = new_id()
         self.replies = list(outputs)
-        await self.call("task.start", taskId=key, kind="interview", action=action, sessionId=self.key,
+        await self.call("task.start", taskId=key, kind="interview", action=action, sessionId=self.key, interviewId=self.interview,
                         grantId=s["grantId"], expectedRevision=s["revision"], **params)
         await asyncio.gather(*self.app.tasks.workers, return_exceptions=True)
         status = await self.call("task.status", taskId=key)
@@ -135,6 +136,67 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         return await self.run_job("cards", data, reportId=s["report"]["reportId"],
                                   reportVersion=s["report"]["version"], pointIds=ids or ["p1"], expected=expected)
 
+    async def again(self, topic="另一场"):
+        s = await self.get()
+        cmd = dict(action="again", sessionId=self.key, interviewId=self.interview, newInterviewId=new_id(),
+                   grantId=s["grantId"], expectedRevision=s["revision"], topic=topic, deckId=self.deck,
+                   operationId=new_id())
+        receipt = await self.call("interview.command", **cmd)
+        self.assertEqual(receipt, await self.call("interview.command", **cmd))
+        self.interview = cmd["newInterviewId"]
+        return await self.get()
+
+    async def resume(self, interview):
+        self.interview = interview
+        await self.command("resume", workspaceId=await self.select(), base=self.native.base, model="text")
+
+    async def test_two_first_questions_receipts_and_old_review_after_restart(self):
+        with self.assertRaises(Failure):
+            await self.again()
+        await self.question()
+        await self.answer(finish=True, value="只给首场的答复")
+        old = await self.get()
+        new = await self.again()
+        self.assertEqual((new["number"], new["turns"], new["remaining"]), (2, [], 10))
+        self.assertNotEqual(old["grantId"], new["grantId"])
+        self.assertEqual(len(await self.call("interview.list")), 2)
+        with self.assertRaises(Failure):
+            await self.call("task.steering", sessionId=self.key, interviewId=self.key, grantId=new["grantId"])
+        with self.assertRaises(Failure):
+            await self.call("interview.get", sessionId=new_id(), interviewId=self.interview)
+        with self.assertRaises(Failure):
+            await self.call("interview.evidence", sessionId=self.key, interviewId=self.interview,
+                            evidenceId=self.refs[0])
+        await self.question(path="b.py")
+        self.assertNotIn("只给首场", str(self.requests[-1]))
+        await self.answer(finish=True, value="第二场的答复")
+        second = await self.run_job("review", dict(summary="第二场", items=[item(1, self.refs[1])], points=[point(1)]))
+        await self.close()
+        self.start()
+        await self.resume(self.key)
+        first = await self.run_job("review", self.report())
+        self.assertIn("只给首场", str(self.requests[-1]))
+        self.assertNotIn("第二场", str(self.requests[-1]))
+        self.assertEqual(first["report"]["version"], second["report"]["version"])
+        with self.assertRaises(Failure):
+            await self.get(reportId=second["report"]["reportId"])
+        batch = (await self.cards(first, dict(drafts=[draft(), draft("待审")])))["batch"]
+        await self.command("accept", batchId=batch["id"], items=[selection(batch["drafts"][0])])
+        third = await self.again("第三场")
+        self.assertEqual(third["sessionInfo"]["pending"], 1)
+        card = capture(self.db)["cards"][0]
+        link = await self.call("interview.citation", id=card["id"], revision=1)
+        self.assertEqual((link["interviewId"], link["topic"], link["turns"][0]["answer"]),
+                         (self.key, "可靠性", "只给首场的答复"))
+        with self.assertRaises(Failure):
+            await self.get(batchId=batch["id"])
+        await self.command("end")
+        self.assertTrue(all(i["phase"] == "ended" for i in await self.call("interview.list")))
+        self.assertEqual((await self.get())["sessionInfo"]["pending"], 0)
+        await self.command("delete")
+        self.assertFalse(await self.call("interview.list"))
+        self.assertEqual(len(capture(self.db)["cards"]), 1)
+
     async def test_reopen_no_replay_scope_and_receipts(self):
         self.assertEqual(await self.call("interview.command", **self.create), {"revision": 1})
         self.assertFalse(self.requests)
@@ -143,7 +205,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         s = await self.question()
         with self.assertRaises(Failure):
             await self.answer(value="  ")
-        original = dict(sessionId=self.key, operationId=new_id(), expectedRevision=s["revision"],
+        original = dict(sessionId=self.key, interviewId=self.interview, operationId=new_id(), expectedRevision=s["revision"],
                         action="answer", turnId="t1", text=" 保留空格 ", finish=False)
         receipt = await self.call("interview.command", **original)
         s = await self.run_job("next", ModelError(), expected="failed")
@@ -161,7 +223,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         for path, base in [(other, self.native.base), (self.project, "wrong")]:
             with self.assertRaises(Failure):
                 await self.command("resume", workspaceId=await self.select(path), base=base, model="text")
-        grant = dict(action="resume", sessionId=self.key, operationId=new_id(), expectedRevision=old["revision"],
+        grant = dict(action="resume", sessionId=self.key, interviewId=self.interview, operationId=new_id(), expectedRevision=old["revision"],
                      workspaceId=await self.select(), base=self.native.base, model="text")
         await self.call("interview.command", **grant)
         await self.command("pause")
@@ -172,7 +234,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_direction_freeze_skip_and_parent_budget(self):
         s = await self.question()
-        target = dict(sessionId=self.key, grantId=s["grantId"])
+        target = dict(sessionId=self.key, interviewId=self.interview, grantId=s["grantId"])
         async def steer(value):
             current = await self.call("task.steering", **target)
             return await self.call("task.steer", **target, expectedRevision=current["revision"],
@@ -219,7 +281,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
 
         self.replies = [wait]
         key = new_id()
-        args = dict(kind="interview", sessionId=self.key, grantId=s["grantId"],
+        args = dict(kind="interview", sessionId=self.key, interviewId=self.interview, grantId=s["grantId"],
                     action="next", expectedRevision=s["revision"])
         await self.call("task.start", taskId=key, **args)
         await asyncio.wait_for(started.wait(), 2)
@@ -244,7 +306,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         self.app.tasks.notify = events.append
         s = await self.get()
         key = new_id()
-        args = dict(kind="interview", action="next", sessionId=self.key, taskId=key,
+        args = dict(kind="interview", action="next", sessionId=self.key, interviewId=self.interview, taskId=key,
                     grantId=s["grantId"], expectedRevision=s["revision"])
         self.replies = [dict(action="finish", reason="没有依据")]
         ack = await self.call("task.start", **args)
@@ -298,7 +360,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("secret_unselected", str(self.requests[-1].messages))
         check_pairs(self.requests[-1].messages)
         with self.assertRaises(Failure):
-            await self.call("interview.evidence", sessionId=self.key, evidenceId=self.refs[1])
+            await self.call("interview.evidence", sessionId=self.key, interviewId=self.interview, evidenceId=self.refs[1])
 
     async def test_cards_do_not_replay_unscoped_assistant_text_alongside_a_read(self):
         await self.question()
@@ -320,7 +382,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("第一题私有标记", str(messages))
         self.assertFalse(any(isinstance(m, ToolResult) for m in messages))
         self.assertIn("选中的原答", str(messages))
-        evidence = await self.call("interview.evidence", sessionId=self.key, evidenceId=self.refs[1])
+        evidence = await self.call("interview.evidence", sessionId=self.key, interviewId=self.interview, evidenceId=self.refs[1])
         self.assertEqual(evidence["arguments"], {"path": "b.py"})
 
     async def test_review_point_scope_and_report_versions(self):
@@ -349,7 +411,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(absent, body)
         for present in ["原始回答", "completed_sections", "评价 1", "参考 1"]:
             self.assertIn(present, body)
-        evidence = await self.call("interview.evidence", sessionId=self.key, evidenceId=a)
+        evidence = await self.call("interview.evidence", sessionId=self.key, interviewId=self.interview, evidenceId=a)
         self.assertEqual(evidence["arguments"], {"path": "a.py"})
         s = await self.run_job("review", dict(value, items=[item(1, None, "unverified"), item(2, b)]))
         self.assertEqual(s["report"]["version"], 2)
@@ -385,7 +447,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         self.replies = [first, late]
         s = await self.get()
         key = new_id()
-        await self.call("task.start", taskId=key, kind="interview", action="review", sessionId=self.key,
+        await self.call("task.start", taskId=key, kind="interview", action="review", sessionId=self.key, interviewId=self.interview,
                         grantId=s["grantId"], expectedRevision=s["revision"])
         await asyncio.wait_for(started.wait(), 2)
         before = await self.get()
@@ -455,7 +517,7 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
             await self.command("accept", batchId=s["batch"]["id"], items=[selection(a, True)])
         a, b, c, d = (await self.get())["batch"]["drafts"]
         self.assertEqual(a["duplicates"], [])
-        cmd = dict(action="accept", sessionId=self.key, operationId=new_id(),
+        cmd = dict(action="accept", sessionId=self.key, interviewId=self.interview, operationId=new_id(),
                    expectedRevision=(await self.get())["revision"],
                    batchId=s["batch"]["id"], items=[selection(a), selection(b)])
         from backend.library import insert_card

@@ -32,13 +32,34 @@ class InterviewStore:
         self.db = db
         db.create_function("interview_normalize", 1, normalize)
 
-    def load(self, key):
-        row = self.db.execute("SELECT * FROM interviews WHERE session_id=?", (key,)).fetchone()
+    def load(self, key, session_id):
+        row = self.db.execute("SELECT * FROM interviews WHERE id=? AND session_id=?", (key, session_id)).fetchone()
         check(row)
         return row, decode(row["state"])
 
     def save(self, key, state):
-        check(self.db.execute("UPDATE interviews SET state=? WHERE session_id=?", (encode(state), key)).rowcount)
+        check(self.db.execute("UPDATE interviews SET state=? WHERE id=?", (encode(state), key)).rowcount)
+
+    def create(self, key, head, topic, project, deck, state):
+        check(not self.db.execute("SELECT 1 FROM interviews WHERE id=?", (key,)).fetchone())
+        self.db.execute("""INSERT INTO interviews
+            SELECT ?,?,COALESCE(MAX(number),0)+1,?,?,?,?,? FROM interviews WHERE session_id=?""",
+            (key, head.id, topic.seq, now_ms(), project, deck, encode(state), head.id))
+
+    def info(self, session_id):
+        row = self.db.execute("""SELECT count(*),
+            max(json_extract(state,'$.phase') IN ('answer','next')),
+            (SELECT count(*) FROM interview_drafts d JOIN interview_batches b ON d.batch_id=b.id
+             JOIN interview_reports r ON r.id=b.report_id JOIN interviews i ON r.interview_id=i.id
+             WHERE i.session_id=? AND d.status='pending'),
+            (SELECT count(*) FROM interview_summaries c JOIN interviews i ON c.interview_id=i.id
+             WHERE i.session_id=?)
+            FROM interviews WHERE session_id=?""", (session_id,)*3).fetchone()
+        return dict(count=row[0], asking=bool(row[1]), pending=row[2], summaries=row[3])
+
+    def clear_summaries(self, session_id):
+        self.db.execute("""DELETE FROM interview_summaries WHERE interview_id IN
+            (SELECT id FROM interviews WHERE session_id=?)""", (session_id,))
 
     def group(self, session, ref):
         require(isinstance(ref, str) and len(ref) <= 60)
@@ -86,7 +107,7 @@ class InterviewStore:
         return group, groups
 
     def report(self, key, report_id=None, *, complete=True):
-        sql = "SELECT * FROM interview_reports WHERE session_id=? AND complete=?"
+        sql = "SELECT * FROM interview_reports WHERE interview_id=? AND complete=?"
         args = [key, complete]
         if report_id is not None:
             sql += " AND id=?"
@@ -131,7 +152,7 @@ class InterviewStore:
             SELECT i.id,i.revision,i.deck_id,d.name FROM interview_drafts i
               JOIN interview_batches b ON b.id=i.batch_id JOIN interview_reports r ON r.id=b.report_id
               LEFT JOIN decks d ON d.id=i.deck_id
-            WHERE r.session_id=? AND i.status='pending' AND i.id!=?
+            WHERE r.interview_id=? AND i.status='pending' AND i.id!=?
               AND interview_normalize(json_extract(i.data,'$.front'))=?
             ORDER BY 1""", (value, key, draft_id, value))
         matches = [tuple(row) for row in rows]
@@ -139,11 +160,11 @@ class InterviewStore:
 
     def pages(self, key, batch_id):
         reports = [dict(row) for row in self.db.execute("""SELECT id,version FROM interview_reports
-            WHERE session_id=? AND complete=1 ORDER BY version DESC""", (key,))]
+            WHERE interview_id=? AND complete=1 ORDER BY version DESC""", (key,))]
         batches = [dict(row) for row in self.db.execute("""SELECT b.id,r.version,
             (SELECT count(*) FROM interview_drafts WHERE batch_id=b.id AND status='pending') pending
             FROM interview_batches b JOIN interview_reports r ON r.id=b.report_id
-            WHERE r.session_id=? ORDER BY b.rowid DESC""", (key,))]
+            WHERE r.interview_id=? ORDER BY b.rowid DESC""", (key,))]
         if batch_id is None and batches:
             batch_id = batches[0]["id"]
         batch = version = None
@@ -163,7 +184,7 @@ class InterviewStore:
 
     def _pending(self, key, item):
         row = self.db.execute("""SELECT i.* FROM interview_drafts i JOIN interview_batches b ON b.id=i.batch_id
-            JOIN interview_reports r ON r.id=b.report_id WHERE r.session_id=? AND i.id=? AND i.revision=?
+            JOIN interview_reports r ON r.id=b.report_id WHERE r.interview_id=? AND i.id=? AND i.revision=?
             AND i.status='pending'""", (key, *reference(item))).fetchone()
         check(row)
         return row
@@ -206,18 +227,18 @@ class InterviewStore:
     def citation(self, p, sessions):
         fields(p, "id revision")
         card, revision = reference(p)
-        row = self.db.execute("""SELECT r.session_id,r.data AS report,i.data AS draft
+        row = self.db.execute("""SELECT s.session_id,r.interview_id,s.topic_seq,r.data AS report,i.data AS draft
             FROM cards c JOIN interview_drafts i ON c.id=i.card_id
             JOIN interview_batches b ON i.batch_id=b.id JOIN interview_reports r ON b.report_id=r.id
-            WHERE c.id=? AND c.revision=?""", (card, revision)).fetchone()
+            JOIN interviews s ON s.id=r.interview_id WHERE c.id=? AND c.revision=?""", (card, revision)).fetchone()
         if not row:
             return None
         key = row["session_id"]
         session = sessions.open(key)
-        _, state = self.load(key)
+        _, state = self.load(row["interview_id"], key)
         ids = decode(row["draft"])["turnIds"]
         report = decode(row["report"])
-        return dict(sessionId=key, stale=revision != 1, version=report["version"],
-                    topic=entry(session, 1).message.content,
+        return dict(sessionId=key, interviewId=row["interview_id"], stale=revision != 1, version=report["version"],
+                    topic=entry(session, row["topic_seq"]).message.content,
                     turns=[t for t in turns(session, state) if t["turnId"] in ids],
                     items=[i for i in report["items"] if i["turnId"] in ids])

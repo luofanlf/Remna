@@ -57,7 +57,8 @@ class Tasks:
     def _directions(self, p):
         if "sessionId" in p:
             check(self.session_directions)
-            return self.session_directions(uuid_value(p["sessionId"]), uuid_value(p["grantId"]))
+            return self.session_directions(uuid_value(p["sessionId"]), uuid_value(p["interviewId"]),
+                                           uuid_value(p["grantId"]))
         key = task_id(p)
         document = document_id(p["documentId"])
         task = next((item for item in self.active.values() if item.key == key), None)
@@ -70,11 +71,11 @@ class Tasks:
                     nextSection=state.next_step)
 
     def steering(self, p):
-        fields(p, "sessionId grantId" if "sessionId" in p else "taskId documentId")
+        fields(p, "sessionId interviewId grantId" if "sessionId" in p else "taskId documentId")
         return self._snapshot(self._directions(p).state)
 
     def steer(self, p):
-        target = "sessionId grantId" if "sessionId" in p else "taskId documentId"
+        target = "sessionId interviewId grantId" if "sessionId" in p else "taskId documentId"
         fields(p, target + " operationId expectedRevision instruction")
         operation = uuid_value(p["operationId"])
         expected = integer(p["expectedRevision"])

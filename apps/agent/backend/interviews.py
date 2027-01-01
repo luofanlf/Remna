@@ -7,7 +7,7 @@ from ai.codec import encode
 from learning_agent.interview import LIMIT
 from learning_agent.session import Operation
 from .errors import check, require
-from .inputs import fields, integer, new_id, now_ms, page, text
+from .inputs import fields, integer, new_id, page, text
 from .interview_store import InterviewStore, entry, turns
 from .interview_runs import InterviewRun
 from .tasks import uuid_value
@@ -16,12 +16,14 @@ from .tasks import uuid_value
 @dataclass
 class Access:
     key: str
+    interview: str
     id: str
     queue: Steering
 
 
 COMMANDS = {
     "create": "workspaceId base model topic deckId", "resume": "workspaceId base model",
+    "again": "grantId newInterviewId topic deckId", "clearSummaries": "",
     "answer": "turnId text finish", "skip": "turnId", "stop": "", "pause": "", "end": "", "delete": "",
     "edit": "id revision deckId front back", "reject": "id revision", "accept": "batchId items"
 }
@@ -54,20 +56,22 @@ class Interviews:
                 self.sessions.open(key).revoke()
             self.learning.bind_workspace(None)
 
-    def authorized(self, session):
+    def authorized(self, session, interview=None):
         return bool(self.access and self.access.key == session.head.id and session.grant
+                    and (interview is None or interview == self.access.interview)
                     and session.grant.workspace is self.learning.workspace)
 
-    def directions(self, key, grant):
+    def directions(self, key, interview, grant):
         check(self.access and self.access.key == key and self.access.id == grant)
-        check(self.authorized(self.sessions.open(key)))
+        check(self.authorized(self.sessions.open(key), interview))
         return self.access.queue
 
     def _summary(self, row, state, session):
         ended = session.head.status == "ended"
-        return dict(sessionId=session.head.id, topic=entry(session, 1).message.content,
+        return dict(sessionId=session.head.id, interviewId=row["id"], number=row["number"],
+                    topic=entry(session, row["topic_seq"]).message.content,
                     project=row["project"], createdAt=row["created_at"],
-                    phase="ended" if ended else state["phase"], paused=not ended and not self.authorized(session))
+                    phase="ended" if ended else state["phase"], paused=not ended and not self.authorized(session, row["id"]))
 
     def list(self, p):
         fields(p, optional="limit offset")
@@ -76,27 +80,30 @@ class Interviews:
         return [self._summary(row, json.loads(row["state"]), self.sessions.open(row["session_id"])) for row in rows]
 
     def get(self, p):
-        fields(p, "sessionId", "reportId batchId")
+        fields(p, "sessionId interviewId", "reportId batchId")
         key = uuid_value(p["sessionId"])
-        row, state = self.store.load(key)
+        interview = uuid_value(p["interviewId"])
+        row, state = self.store.load(interview, key)
         session = self.sessions.open(key)
-        report = self.store.report(key, uuid_value(p["reportId"]) if "reportId" in p else None)
+        report = self.store.report(interview, uuid_value(p["reportId"]) if "reportId" in p else None)
         return dict(**self._summary(row, state, session), deckId=row["deck_id"], revision=session.head.revision,
-                    grantId=self.access.id if self.authorized(session) else None, service=state["service"],
+                    grantId=self.access.id if self.authorized(session, interview) else None, service=state["service"],
+                    sessionInfo=self.store.info(key), context=dict(sources=[], fingerprint="", canSummarize=False),
                     remaining=LIMIT-len(state["turns"]), reason=state.get("reason", ""),
                     unusedDirection=state.get("unused", False), truncated=state.get("truncated", False),
                     contextStart=state.get("start"), turns=turns(session, state),
-                    report=report, partial=self.store.report(key, complete=False),
-                    **self.store.pages(key, uuid_value(p["batchId"]) if "batchId" in p else None))
+                    report=report, partial=self.store.report(interview, complete=False),
+                    **self.store.pages(interview, uuid_value(p["batchId"]) if "batchId" in p else None))
 
     def evidence(self, p):
-        fields(p, "sessionId evidenceId")
+        fields(p, "sessionId interviewId evidenceId")
         key, ref = uuid_value(p["sessionId"]), p["evidenceId"]
-        _, state = self.store.load(key)
+        interview = uuid_value(p["interviewId"])
+        _, state = self.store.load(interview, key)
         session = self.sessions.open(key)
         if not any(ref in t["evidenceIds"] for t in turns(session, state)):
             check(any(ref in item["evidenceIds"] for row in self.db.execute(
-                "SELECT data FROM interview_reports WHERE session_id=?", (key,))
+                "SELECT data FROM interview_reports WHERE interview_id=?", (interview,))
                 for item in json.loads(row[0])["items"]))
         return self.store.evidence(session, ref)
 
@@ -109,31 +116,51 @@ class Interviews:
         check(config["base"] and config["base"] == p["base"] and config["model"] and config["model"] == p["model"])
         label = config["model"] + " · " + config["base"]
         if session is None:
-            deck = self.store.deck(p["deckId"])
+            interview = key
             state = dict(phase="next", turns=[], service=label)
+            deck = self.store.deck(p["deckId"])
 
-            def create(head, entry):
-                self.db.execute("INSERT INTO interviews VALUES (?,?,?,?,?)",
-                                (head.id, now_ms(), workspace.cwd.name or "/", deck, encode(state)))
+            def create(head, topic):
+                self.store.create(interview, head, topic, workspace.cwd.name or "/", deck, state)
 
             session = self.sessions.create("interview", config["version"], workspace, key=key,
                 initial=dict(op=op, values=signature, text=text(p["topic"], 500), effect=create))
         else:
-            _, state = self.store.load(key)
+            interview = p["interviewId"]
+            _, state = self.store.load(interview, key)
             state["service"] = label
             check(not session.receipt(op.id))
             session.resume(op, config["version"], workspace, share_history=True, signature=signature,
-                           effect=lambda head, entry: self.store.save(key, state))
+                           effect=lambda head, entry: self.store.save(interview, state))
+        self._activate(key, interview, state)
+        return {"revision": session.head.revision}
+
+    def _activate(self, key, interview, state):
+        if self.access:
+            self.access.queue.close()
         last = state["turns"][-1] if state["turns"] else {}
         step = len(state["turns"]) + 1
         allowed = state["phase"] in ("next", "answer") and step <= LIMIT
-        self.access = Access(key, new_id(), Steering(last.get("direction", ""), step if allowed else None))
-        return {"revision": session.head.revision}
+        self.access = Access(key, interview, new_id(), Steering(last.get("direction", ""), step if allowed else None))
+
+    def _again(self, session, op, signature, p, row, state):
+        self.directions(session.head.id, row["id"], uuid_value(p["grantId"]))
+        check(not self.store.info(session.head.id)["asking"])
+        new = uuid_value(p["newInterviewId"])
+        deck = self.store.deck(p["deckId"])
+        initial = dict(phase="next", turns=[], service=state["service"])
+
+        def create(head, topic):
+            self.store.create(new, head, topic, row["project"], deck, initial)
+
+        session.submit(op, signature, text=text(p["topic"], 500), effect=create)
+        self._activate(session.head.id, new, initial)
 
     async def command(self, p):
         action = p.get("action")
         require(isinstance(action, str) and action in COMMANDS)
-        fields(p, "action sessionId operationId expectedRevision " + COMMANDS[action])
+        fields(p, "action sessionId operationId expectedRevision " + COMMANDS[action]
+               + ("" if action == "create" else " interviewId"))
         key = uuid_value(p["sessionId"])
         op = Operation(uuid_value(p["operationId"]), integer(p["expectedRevision"]))
         # Only the digest enters the receipt. Never persist a workspace or grant token.
@@ -145,6 +172,8 @@ class Interviews:
             check(action == "create" and op.expected_revision == 0)
             return await self._grant(p, None, op, signature)
         session = self.sessions.open(key)
+        interview = uuid_value(p["interviewId"]) if action != "create" else key
+        row, state = self.store.load(interview, key)
         if action == "delete":
             check(op.expected_revision == session.head.revision and not session.receipt(op.id))
             if self.authorized(session):
@@ -157,7 +186,6 @@ class Interviews:
         check(action != "create")
         if action == "resume":
             return await self._grant(p, session, op, signature)
-        _, state = self.store.load(key)
         if action in ("pause", "end"):
             if self.authorized(session):
                 self.detach()
@@ -167,19 +195,23 @@ class Interviews:
                 def abandon(head, entry):
                     self.db.execute("""UPDATE interview_drafts SET status='rejected',revision=revision+1
                         WHERE status='pending' AND batch_id IN (SELECT b.id FROM interview_batches b
-                        JOIN interview_reports r ON r.id=b.report_id WHERE r.session_id=?)""", (key,))
+                        JOIN interview_reports r ON r.id=b.report_id JOIN interviews i ON i.id=r.interview_id WHERE i.session_id=?)""", (key,))
                 session.end(op, signature=signature, effect=abandon)
             return {"revision": receipt.revision}
         check(key not in self.tasks.active)
-        if action in ("edit", "reject", "accept"):
+        if action == "again":
+            self._again(session, op, signature, p, row, state)
+        elif action == "clearSummaries":
+            session.submit(op, signature, effect=lambda head, entry: self.store.clear_summaries(key))
+        elif action in ("edit", "reject", "accept"):
             def save(head, entry):
                 if action == "accept":
-                    self.store.accept(key, p)
+                    self.store.accept(interview, p)
                 else:
-                    self.store.modify(key, p)
+                    self.store.modify(interview, p)
             session.submit(op, signature, effect=save)
         else:
-            check(self.authorized(session) and state["phase"] in ("next", "answer"))
+            check(self.authorized(session, interview) and state["phase"] in ("next", "answer"))
             records = state["turns"]
             answer = None
             if action != "stop":
@@ -200,7 +232,7 @@ class Interviews:
             def record(head, row):
                 if row:
                     records[-1]["answer"] = row.seq
-                self.store.save(key, state)
+                self.store.save(interview, state)
 
             session.submit(op, signature, text=answer, effect=record)
             if finish:
@@ -211,9 +243,9 @@ class Interviews:
         action = p.get("action")
         require(action in ("next", "review", "cards"))
         extra = " reportId reportVersion pointIds" if action == "cards" else ""
-        fields(p, "sessionId expectedRevision grantId action" + extra)
+        fields(p, "sessionId interviewId expectedRevision grantId action" + extra)
         key = uuid_value(p["sessionId"])
-        queue = self.directions(key, uuid_value(p["grantId"]))
+        queue = self.directions(key, uuid_value(p["interviewId"]), uuid_value(p["grantId"]))
         check(key not in self.tasks.active)
         session = self.sessions.open(key)
         op = Operation(task_id, integer(p["expectedRevision"], 1))
