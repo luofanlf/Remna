@@ -170,6 +170,36 @@ class CompactionTest(InterviewCase):
             self.assertEqual((await self.get())["sessionInfo"]["summaries"], 0)
             self.assertEqual((await self.get())["turns"], [])
 
+    async def test_cancel_during_summary_expires_pending_direction_before_retry(self):
+        s = await self.source()
+        target = dict(sessionId=self.key, interviewId=self.interview, grantId=s["grantId"])
+        await self.call("task.steer", **target, operationId=new_id(), expectedRevision=0, instruction="原方向")
+        await self.question()
+        await self.answer()
+        started = asyncio.Event()
+
+        async def wait(request):
+            started.set()
+            await asyncio.Event().wait()
+
+        with patch("learning_agent.interview.BUDGET", 4800):
+            key = new_id()
+            self.replies = [wait]
+            await self.call("task.start", taskId=key, kind="interview", action="next", **target,
+                            expectedRevision=(await self.get())["revision"], history=await self.consent(True))
+            await asyncio.wait_for(started.wait(), 2)
+            previous = await self.call("task.steering", **target)
+            pending = await self.call("task.steer", **target, operationId=new_id(),
+                                      expectedRevision=previous["revision"], instruction="取消的方向")
+            await self.call("task.cancel", taskId=key)
+            await asyncio.gather(*self.app.tasks.workers, return_exceptions=True)
+        self.assertEqual((await self.call("task.status", taskId=key))["type"], "cancelled")
+        self.assertEqual(await self.call("task.steering", **target),
+                         dict(previous, revision=pending["revision"] + 1))
+        self.assertEqual((await self.get())["sessionInfo"]["summaries"], 0)
+        await self.run_job("next", END)
+        self.assertEqual(decode(self.requests[-1].messages[-1].content)["direction"], "原方向")
+
     async def test_mismatched_frozen_version_blocks_cards_and_summary(self):
         report = await self.reviewed()
         self.db.execute("UPDATE interview_reports SET frozen_revision=frozen_revision+1")

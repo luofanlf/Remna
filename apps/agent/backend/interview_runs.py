@@ -135,21 +135,23 @@ class InterviewRun:
         return self.learning.prompt(self.op.id, prompt.config(self._authorize, self.session), value)
 
     def _finish(self, phase):
-        if self.frozen is not None and self.session.grant is self.grant:
-            if not self.published:
-                # Expire both a failed frozen change and late pending edits without rolling back the queue clock.
-                self.queue.state = replace(self.frozen, revision=self.queue.state.revision+1, pending=None)
-            elif self.state["phase"] == "review":
-                self.queue.close()
+        if self.action != "next" or self.session.grant is not self.grant:
+            return
+        if not self.published:
+            # Cancellation can precede freeze (e.g. during compaction). Keep
+            # the last committed direction and step, expire any unsent edits.
+            current = self.queue.state
+            if self.frozen is not None or current.pending is not None:
+                self.queue.state = replace(self.frozen or current, revision=current.revision + 1, pending=None)
+        elif self.state["phase"] == "review":
+            self.queue.close()
 
     def job(self):
-        try:
-            prompts = {"next": self._question, "review": self._review, "cards": self._cards}[self.action]()
-            first = self._prepare(prompts[0], self.op)
-            self.task_run = first.agent.run
-        except Exception:
-            self._finish("failed")
-            raise
+        # Rejected starts must leave steering untouched. Only accepted jobs
+        # can freeze a direction or expire edits in their finish callback.
+        prompts = {"next": self._question, "review": self._review, "cards": self._cards}[self.action]()
+        first = self._prepare(prompts[0], self.op)
+        self.task_run = first.agent.run
 
         async def execute(progress):
             self._authorize()
