@@ -140,6 +140,23 @@ test('只从关联分类取题，切换项目须重新授权，审核时另选�
       await page.locator('summary').filter({ hasText: '面试来源' }).click()
       await page.locator('summary').filter({ hasText: '查看依据' }).click()
       await expect(page.locator('.card-back')).toContainText(source)
+      const db = new DatabaseSync(join(profile, 'remna.sqlite'), { readOnly: true })
+      try {
+        expect(db.prepare('SELECT workspace FROM learning_sessions').all()).toEqual([{ workspace: null }])
+      } finally { db.close() }
+      // Keep the back open across spaces. Only its provenance should disappear.
+      await button('AI 面试').click()
+      await expect(page.locator('.card-back .project')).toHaveCount(0)
+      await button('后端专项').click()
+      await original.click()
+      await button('删除整个会话').click()
+      await button('确认删除会话').click()
+      await expect(main).toContainText('已删除整个会话')
+      await expect(original).toHaveCount(0)
+      await button('闪卡').click()
+      await expect(page.locator('.card-back .reference-answer')).toHaveText(back)
+      await expect(page.locator('.card-back')).not.toContainText(source)
+      await expect(page.locator('.card-back')).not.toContainText('面试来源')
       expect(requests.map(r => r.tools?.map(t => t.function.name) ?? [])).toEqual([
         ['search_cards'], ['search_cards'], ['search_cards'], []
       ])
@@ -148,7 +165,7 @@ test('只从关联分类取题，切换项目须重新授权，审核时另选�
     } finally { await app.close() }
     const db = new DatabaseSync(join(profile, 'remna.sqlite'), { readOnly: true })
     try {
-      expect(db.prepare('SELECT workspace FROM learning_sessions').all()).toEqual([{ workspace: null }])
+      expect(db.prepare('SELECT count(*) AS n FROM learning_sessions').get()?.n).toBe(0)
       expect(db.prepare('SELECT count(*) AS n FROM memory_states').get()?.n).toBe(0)
     } finally { db.close() }
   } finally {

@@ -227,7 +227,7 @@ export function Study({ visible, cards, selected, edit }: Props) {
         <p className="reference-answer">{back}</p>
         {citation && <details><summary className="quiet">原文出处 · {citation.title} · {citation.location}</summary>
           <p>{citation.quote}</p></details>}
-        {!citation && <CardInterviewSource card={card} />}
+        {visible && !citation && <CardInterviewSource card={card} />}
         {response.trim() && <div className="feedback">
           <small>你的回答</small><p>{result?.response ?? response}</p>
         </div>}
