@@ -1,24 +1,18 @@
 """The learning layer chooses the context, retry policy and meaning of an answer."""
-from dataclasses import dataclass
+from dataclasses import replace
 from typing import Callable
 
 from agent_core import Agent, Policy
 from ai import ModelError, TextMessage
 from ai.codec import decode, encode
 from . import prompts
+from .config import RunConfig
 from .preview import GradePreview
 from .tools import Section, candidates
 
 
-@dataclass(frozen=True)
-class Skill:
-    prompt: str
-    rounds: int
-    seconds: float
-
-
-GRADE_ANSWER = Skill(prompts.GRADE, 1, 55)
-GENERATE_CARDS = Skill(prompts.GENERATE, 5, 285)
+GRADE_ANSWER = RunConfig("answer.grade", prompts.GRADE, rounds=1, seconds=55)
+GENERATE_CARDS = RunConfig("cards.generate", prompts.GENERATE, rounds=5, seconds=285)
 
 
 def convert(messages):
@@ -27,37 +21,38 @@ def convert(messages):
 
 
 async def grade(agent: Agent, source, validate: Callable, publish=None):
-    skill = GRADE_ANSWER
+    config = replace(GRADE_ANSWER, validate=validate)
     preview = GradePreview(publish) if publish else None
-    policy = Policy(skill.rounds, skill.seconds, convert_to_llm=convert,
+    policy = Policy(config.rounds, config.seconds, convert_to_llm=convert,
                     on_text=preview.append if preview else None)
     try:
-        reply = await agent.prompt((skill.prompt, source), policy)
+        reply = await agent.prompt((config.system, source), policy)
     finally:
         if preview:
             preview.close()
-    feedback = validate(decode(reply.content))
+    feedback = config.validate(decode(reply.content))
     forced = {"uncertain": None, "incorrect": "again", "correct": "good"}
     feedback["suggestedRating"] = forced.get(feedback["verdict"], feedback["suggestedRating"])
     return feedback
 
 
 async def generate(agent: Agent, section: Section):
-    skill = GENERATE_CARDS
-    context = (skill.prompt, section.context())
+    config = replace(GENERATE_CARDS, tools=section.tools(), before_tool_call=section.before,
+                     after_tool_call=section.after, authorize=section.authorize, validate=candidates)
+    context = (config.system, section.context())
 
     def retry(error):
         if error.status in (400, 422, 501):
             return prompts.PLAIN, section.context(full=True)
 
     def select(messages):
-        section.authorize()
+        config.authorize()
         return messages
 
-    policy = Policy(skill.rounds, skill.seconds, 32000, transform_context=select,
-                    convert_to_llm=convert, before_tool_call=section.before,
-                    after_tool_call=section.after, retry_without_tools=retry)
-    reply = await agent.prompt(context, policy, section.tools())
+    policy = Policy(config.rounds, config.seconds, config.input_budget(True), transform_context=select,
+                    convert_to_llm=convert, before_tool_call=config.before_tool_call,
+                    after_tool_call=config.after_tool_call, retry_without_tools=retry)
+    reply = await agent.prompt(context, policy, config.tools)
     if not section.provided:
         raise ModelError()
     if reply.tool_calls:
@@ -67,4 +62,4 @@ async def generate(agent: Agent, section: Section):
         value = call.arguments
     else:
         value = decode(reply.content)
-    return candidates(value)["cards"]
+    return config.validate(value)["cards"]

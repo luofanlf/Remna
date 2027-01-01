@@ -16,7 +16,7 @@ from backend.store import LOCAL_TABLES, TABLES
 from learning_agent.session import Conflict, Operation, SessionInput
 from test_ai import Loopback
 from test_provider import Native
-from test_sessions import ANSWER, LOOKUP, SKILL, dictionary, request
+from test_sessions import ANSWER, LOOKUP, CONFIG, dictionary, request
 
 
 class SessionStorageTest(Loopback):
@@ -51,9 +51,9 @@ class SessionStorageTest(Loopback):
         self.app.select_workspace({"directory": str(path)})
         return self.learning.workspace
 
-    def job(self, session, text="one", op=None, skill=SKILL):
+    def job(self, session, text="one", op=None, config=CONFIG):
         op = op or Operation("op-" + str(session.head.revision), session.head.revision)
-        return self.learning.prompt("run", skill, SessionInput(session.head.id, op, text))
+        return self.learning.prompt("run", config, SessionInput(session.head.id, op, text))
 
     async def test_streamed_workspace_tool_survives_restart_and_reuses_original_content(self):
         workspace = self.select(self.project)
@@ -147,18 +147,18 @@ class SessionStorageTest(Loopback):
                 raise OSError()
             return []
 
-        skill = replace(SKILL, tools=(dictionary(lookup),))
+        config = replace(CONFIG, tools=(dictionary(lookup),))
         with patch("ai.openai_compatible.OpenAICompatible.complete", return_value=request(LOOKUP, second)):
             with self.assertRaises(OSError):
-                await self.job(session, skill=skill).execute()
+                await self.job(session, config=config).execute()
         session = self.restart(session)
         self.assertEqual(session.page()[-1].message, ToolResult("a", "[]"))
         self.assertTrue(session.page()[1].incomplete)
         session.resume(Operation("resume", 3), "1")
         with self.assertRaises(Conflict):
-            await self.job(session, op=Operation("op-0", 0), skill=skill).execute()
+            await self.job(session, op=Operation("op-0", 0), config=config).execute()
         self.body = {"choices": [{"message": {"content": "safe"}}]}
-        await self.job(session, "two", skill=skill).execute()
+        await self.job(session, "two", config=config).execute()
         self.assertEqual(len(self.requests), 1)
         self.assertNotIn("dictionary", str(json.loads(self.requests[0][1])["messages"]))
 

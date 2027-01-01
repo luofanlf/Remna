@@ -6,7 +6,6 @@ from typing import Callable, Optional
 from uuid import uuid4
 
 from agent_core import Policy
-from agent_core.tools import allow, serialize
 from ai import ModelResponse, TextMessage, ToolResult
 from ai.codec import encode
 from .workspace import Workspace
@@ -35,25 +34,6 @@ class PreparedInput:
     stage: str
     select: Callable
     publish: Callable
-
-
-@dataclass(frozen=True)
-class SessionSkill:
-    """Trusted application policy, never decoded from a desktop request."""
-    purpose: str
-    system: str
-    tools: tuple = ()
-    rounds: int = 5
-    seconds: float = 90
-    budget: int = 32000
-    context_window: Optional[int] = None
-    output_reserve: int = 2048
-    tool_reserve: int = 2048
-    authorize: Callable = lambda: None
-    before_tool_call: Callable = allow
-    after_tool_call: Callable = serialize
-    validate: Callable = allow
-    use_workspace: bool = True
 
 
 @dataclass(frozen=True)
@@ -206,20 +186,20 @@ class LearningSession:
         self.grant = Grant(service, workspace)
         return receipt
 
-    def check(self, skill, grant):
+    def check(self, config, grant):
         if (not grant or self.grant is not grant or self.head.status != "active"
-                or self.head.purpose != skill.purpose or self.head.service != grant.service):
+                or self.head.purpose != config.purpose or self.head.service != grant.service):
             raise PermissionError()
         if grant.workspace and grant.workspace.fingerprint() != self.head.workspace:
             raise PermissionError()
-        skill.authorize()
+        config.authorize()
 
-    async def prompt(self, agent, skill, value, grant, tools):
-        self.check(skill, grant)
+    async def prompt(self, agent, config, value, grant, tools):
+        self.check(config, grant)
         prepared = isinstance(value, PreparedInput)
         if not prepared and (not isinstance(value.text, str) or not value.text.strip()):
             raise ValueError()
-        signature = value.signature if prepared else ("prompt", skill.purpose, value.text)
+        signature = value.signature if prepared else ("prompt", config.purpose, value.text)
         receipt, repeated = self.operation(value.operation, *signature)
         if repeated:
             if receipt.result_seq is None:
@@ -229,19 +209,16 @@ class LearningSession:
             raise Conflict()
         call_id = (value.stage + "/" if prepared else "") + str(uuid4())
         user = None if prepared else TextMessage("user", value.text)
-        system = TextMessage("system", skill.system)
+        system = TextMessage("system", config.system)
         definitions = tuple(tool.definition for tool in tools)
         terminal = {tool.definition.name for tool in tools if tool.terminal}
         terminal_seq = None
         sources = set()
-        budget = skill.budget
-        if skill.context_window is not None:
-            reserved = skill.output_reserve + (skill.tool_reserve if tools else 0)
-            budget = min(budget, skill.context_window * 9 // 10 - reserved)
+        budget = config.input_budget(bool(tools))
 
         def guard():
             agent.run.check()
-            self.check(skill, grant)
+            self.check(config, grant)
             for tool in tools:
                 if tool.authorize:
                     tool.authorize()
@@ -270,11 +247,11 @@ class LearningSession:
             if isinstance(message, ModelResponse):
                 sources.update(call.name for call in message.tool_calls)
                 if not message.tool_calls:
-                    skill.validate(message)
+                    config.validate(message)
                     result_seq = self.head.revision + 1
                 elif message.tool_calls[0].name in terminal:
                     # Exclusive terminal tools must pass validation before execution.
-                    skill.validate(message)
+                    config.validate(message)
                     terminal_seq = self.head.revision + 1
             elif terminal_seq is not None:
                 # Only the paired return completes a terminal operation.
@@ -287,8 +264,8 @@ class LearningSession:
         try:
             guard()
             self._commit(receipt, entry(user) if user else None)
-            policy = Policy(skill.rounds, skill.seconds, budget, transform_context=select,
-                            before_tool_call=skill.before_tool_call, after_tool_call=skill.after_tool_call,
+            policy = Policy(config.rounds, config.seconds, budget, transform_context=select,
+                            before_tool_call=config.before_tool_call, after_tool_call=config.after_tool_call,
                             record=record)
             messages = (system,) if prepared else (system, user)
             reply = await agent.prompt(messages, policy, tools, call_id=call_id)

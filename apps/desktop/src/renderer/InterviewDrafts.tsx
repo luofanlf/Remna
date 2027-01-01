@@ -83,7 +83,7 @@ export function InterviewDrafts({ session, ui, disabled, dirty }: Props) {
         <p className="quiet text-sm">{draft.reason}</p>
         <details>
           <summary className="quiet">核对原答和第 {batchReport.version} 版复盘</summary>
-          <InterviewRecord sessionId={sessionId} items={batchReport.items}
+          <InterviewRecord sessionId={sessionId} interviewId={session.interviewId} items={batchReport.items}
             turns={session.turns.filter(turn => draft.turnIds.includes(turn.turnId))} />
         </details>
         <label>草稿正面<textarea rows={2} value={front} maxLength={4000} disabled={disabled}

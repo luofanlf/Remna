@@ -4,9 +4,10 @@ from typing import Callable, Optional
 
 from agent_core import Agent, AgentRun
 from agent_core.steering import Steering
-from . import skills
+from . import actions
+from .config import RunConfig
 from .workspace import Workspace
-from .session import SessionSkill, Sessions
+from .session import Sessions
 
 
 @dataclass(frozen=True)
@@ -44,39 +45,45 @@ class LearningAgent:
 
     def prompt(self, run_id, action, options) -> Job:
         # Prepare and validate before the adapter supersedes an existing job.
-        if isinstance(action, SessionSkill):
+        if isinstance(action, RunConfig):
             return self._session(run_id, action, options)
         return self.actions[action](run_id, options)
 
-    def _session(self, run_id, skill, value):
-        # SessionSkill instances come from Python. task.start only takes named actions.
+    def _session(self, run_id, config, value):
+        # RunConfig instances come from Python. task.start only takes named actions.
         session = self.sessions.open(value.session_id)
         grant = session.grant
 
         def authorize():
-            session.check(skill, grant)
+            session.check(config, grant)
             if grant.workspace and grant.workspace is not self.workspace:
                 raise PermissionError()
 
         authorize()
-        tools = tuple(skill.tools)
-        if grant.workspace and skill.use_workspace:
+        tools = tuple(config.tools)
+        if grant.workspace and config.use_workspace:
             tools += self.workspace_tools(grant.workspace.id)
-        run = AgentRun(run_id, skill.rounds, skill.rounds)
+        run = AgentRun(run_id, config.rounds, config.rounds)
         agent = Agent(run, self.services.model(run, authorize, version=grant.service))
 
         async def execute(progress=None):
             authorize()
-            return await session.prompt(agent, skill, value, grant, tools)
+            return await session.prompt(agent, config, value, grant, tools)
 
         return Job(session.head.id, agent, execute)
 
     def _agent(self, run, authorize):
         return Agent(run, self.services.model(run, authorize))
 
+    def summary_agent(self, run_id, authorize, service):
+        # A separate one-shot budget, under the parent task's cancellation.
+        run = AgentRun(run_id, 1, 1)
+        return Agent(run, self.services.model(run, authorize, version=service))
+
     def _grade(self, run_id, options):
         source, authorize = self.services.answer(options)
-        agent = self._agent(AgentRun(run_id, 1, 1), authorize)
+        rounds = actions.GRADE_ANSWER.rounds
+        agent = self._agent(AgentRun(run_id, rounds, rounds), authorize)
 
         async def execute(progress, preview=None):
             def publish(value):
@@ -88,7 +95,7 @@ class LearningAgent:
                     return
                 preview(value)
 
-            result = await skills.grade(agent, source, self.services.validate_feedback,
+            result = await actions.grade(agent, source, self.services.validate_feedback,
                                         publish if preview else None)
             agent.run.check()
             authorize()
@@ -99,7 +106,8 @@ class LearningAgent:
     def _generate(self, run_id, options):
         material = self.services.material(options)
         remaining = material.total - material.completed
-        run = AgentRun(run_id, remaining * 5, remaining * 6)
+        rounds = actions.GENERATE_CARDS.rounds
+        run = AgentRun(run_id, remaining * rounds, remaining * (rounds + 1))
         agent = self._agent(run, material.authorize)
         directions = Steering(material.instruction, material.completed + 1 if remaining else None)
 
@@ -110,7 +118,7 @@ class LearningAgent:
                 number = material.completed + 1
                 material.instruction = directions.freeze(number, number + 1 if number < material.total else None)
                 section = material.current()
-                cards = await skills.generate(agent, section)
+                cards = await actions.generate(agent, section)
                 run.check()
                 completed = material.commit(section, cards, run.check)
                 progress(completed, material.total)

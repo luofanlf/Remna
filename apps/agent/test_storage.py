@@ -103,6 +103,49 @@ class StorageTest(unittest.TestCase):
             self.assertIn("历史", db.execute("SELECT payload FROM session_messages").fetchone()[0])
             self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
 
+    def test_v8_migrates_existing_interview_and_rolls_back_the_entire_chain(self):
+        path = self.root / "remna.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            migrate(db, 0, 8)
+            db.execute("INSERT INTO learning_sessions VALUES ('ordinary','study','old',NULL,0,'paused')")
+            for key, status in (("a", "paused"), ("b", "ended")):
+                db.execute("INSERT INTO learning_sessions VALUES (?,'interview','old',NULL,5,?)", (key, status))
+                db.execute("""INSERT INTO session_messages VALUES
+                    (?,1,?,1,'run','call',1,'user','{"message":{"content":"主题"},"sources":[]}')""", (key, key))
+                db.execute("INSERT INTO session_receipts VALUES (?,'op','signature',1,1)", (key,))
+                db.execute("""INSERT INTO interviews VALUES (?,1,'project','d','{"phase":"reported"}')""", (key,))
+            db.execute("INSERT INTO interview_reports VALUES ('r','a',1,1,'{}',3),('partial','a',2,0,'{}',3)")
+            db.execute("INSERT INTO interview_batches VALUES ('batch','r','{}','')")
+            db.execute("""INSERT INTO interview_drafts VALUES ('one','batch',1,'{}','d','accepted','card'),
+                ('two','batch',2,'{}','d','pending',NULL)""")
+            db.commit()
+        (self.root / "backend-v2.ready").write_bytes(b"2\n")
+        from backend.store import compare
+
+        def fail(db, copy, version):
+            if version > 8:
+                raise Failure(-32004, "State conflict")
+            return compare(db, copy, version)
+
+        with patch("backend.store.compare", side_effect=fail), self.assertRaises(Failure):
+            Store(self.root)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 8)
+            self.assertEqual(db.execute("SELECT session_id FROM interview_reports WHERE id='r'").fetchone()[0], "a")
+        for _ in range(2):
+            with closing(Store(self.root).db) as db:
+                self.assertEqual([tuple(r) for r in db.execute(
+                    "SELECT id,session_id,number,topic_seq FROM interviews ORDER BY id")],
+                    [("a", "a", 1, 1), ("b", "b", 1, 1)])
+                self.assertEqual(db.execute("SELECT count(*) FROM session_receipts").fetchone()[0], 2)
+                self.assertEqual(db.execute("SELECT sum(complete) FROM interview_reports").fetchone()[0], 1)
+                self.assertEqual(db.execute("SELECT count(*) FROM interview_reports").fetchone()[0], 2)
+                self.assertEqual(db.execute("""SELECT r.interview_id FROM interview_reports r
+                    JOIN interview_batches b ON b.report_id=r.id JOIN interview_drafts d ON d.batch_id=b.id
+                    WHERE card_id='card'""").fetchone()[0], "a")
+                self.assertEqual(db.execute("SELECT status FROM interview_drafts WHERE id='two'").fetchone()[0], "pending")
+                self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+
     def test_handoff_all_tables_and_lost_database(self):
         path = self.root / "remna.sqlite"
         data = json.loads((FIXTURES / "remna-1.json").read_text())

@@ -1,7 +1,7 @@
 """Local interview read models. Evidence resolves to immutable M10 messages, never to live files."""
 from hashlib import sha256
 
-from ai import ModelResponse, ToolResult
+from ai import ModelResponse, TextMessage, ToolResult
 from ai.codec import decode, encode
 from learning_agent.interview import normalize
 from .errors import check, require
@@ -10,20 +10,27 @@ from .library import insert_card
 
 
 def entry(session, seq):
-    row, = session.page(seq - 1, 1)
-    check(row.seq == seq)
-    return row
+    rows = session.page(seq - 1, 1)
+    check(rows and rows[0].seq == seq)
+    return rows[0]
 
 
 def turns(session, state):
     result = []
     for n, turn in enumerate(state["turns"], 1):
-        value = decode(entry(session, turn["question"]).message.content)
-        answer = turn.get("answer")
+        question = entry(session, turn["question"])
+        check(isinstance(question.message, ModelResponse) and not question.message.tool_calls)
+        value = decode(question.message.content)
+        answer = None
+        if "answer" in turn:
+            message = entry(session, turn["answer"]).message
+            check(isinstance(message, TextMessage) and message.role == "user" and message.content.strip()
+                  and not turn["skipped"] and turn["question"] < turn["answer"])
+            answer = message.content
         result.append(dict(turnId=f"t{n}", question=value["question"].strip(), focus=value["focus"].strip(),
                            parentTurnId=value["parentTurnId"], evidenceIds=value["evidenceIds"],
                            direction=turn["direction"], skipped=turn["skipped"],
-                           answer=entry(session, answer).message.content if answer else None))
+                           answer=answer))
     return result
 
 
@@ -32,13 +39,34 @@ class InterviewStore:
         self.db = db
         db.create_function("interview_normalize", 1, normalize)
 
-    def load(self, key):
-        row = self.db.execute("SELECT * FROM interviews WHERE session_id=?", (key,)).fetchone()
+    def load(self, key, session_id):
+        row = self.db.execute("SELECT * FROM interviews WHERE id=? AND session_id=?", (key, session_id)).fetchone()
         check(row)
         return row, decode(row["state"])
 
     def save(self, key, state):
-        check(self.db.execute("UPDATE interviews SET state=? WHERE session_id=?", (encode(state), key)).rowcount)
+        check(self.db.execute("UPDATE interviews SET state=? WHERE id=?", (encode(state), key)).rowcount)
+
+    def create(self, key, head, topic, project, deck, state):
+        check(not self.db.execute("SELECT 1 FROM interviews WHERE id=?", (key,)).fetchone())
+        self.db.execute("""INSERT INTO interviews
+            SELECT ?,?,COALESCE(MAX(number),0)+1,?,?,?,?,? FROM interviews WHERE session_id=?""",
+            (key, head.id, topic.seq, now_ms(), project, deck, encode(state), head.id))
+
+    def info(self, session_id):
+        row = self.db.execute("""SELECT count(*),
+            max(json_extract(state,'$.phase') IN ('answer','next')),
+            (SELECT count(*) FROM interview_drafts d JOIN interview_batches b ON d.batch_id=b.id
+             JOIN interview_reports r ON r.id=b.report_id JOIN interviews i ON r.interview_id=i.id
+             WHERE i.session_id=? AND d.status='pending'),
+            (SELECT count(*) FROM interview_summaries c JOIN interviews i ON c.interview_id=i.id
+             WHERE i.session_id=?)
+            FROM interviews WHERE session_id=?""", (session_id,)*3).fetchone()
+        return dict(count=row[0], asking=bool(row[1]), pending=row[2], summaries=row[3])
+
+    def clear_summaries(self, session_id):
+        self.db.execute("""DELETE FROM interview_summaries WHERE interview_id IN
+            (SELECT id FROM interviews WHERE session_id=?)""", (session_id,))
 
     def group(self, session, ref):
         require(isinstance(ref, str) and len(ref) <= 60)
@@ -85,18 +113,23 @@ class InterviewStore:
             group.append(entry(session, record["answer"]))
         return group, groups
 
-    def report(self, key, report_id=None, *, complete=True):
-        sql = "SELECT * FROM interview_reports WHERE session_id=? AND complete=?"
+    def report(self, key, report_id=None, *, complete=True, frozen=None):
+        sql = "SELECT * FROM interview_reports WHERE interview_id=? AND complete=?"
         args = [key, complete]
         if report_id is not None:
             sql += " AND id=?"
             args.append(report_id)
         row = self.db.execute(sql + " ORDER BY version DESC LIMIT 1", args).fetchone()
         check(row or report_id is None)
-        return decode(row["data"]) if row else None
+        if not row:
+            return None
+        report = decode(row["data"])
+        check(report["reportId"] == row["id"] and report["version"] == row["version"])
+        check(frozen is None or frozen == row["frozen_revision"])
+        return report
 
     def save_review(self, key, previous, result, total, frozen):
-        report = self.report(key, complete=False)
+        report = self.report(key, complete=False, frozen=frozen)
         if not report:
             report = dict(reportId=new_id(), version=previous["version"] + 1 if previous else 1,
                           summary="", coveredTurnIds=[], items=[], points=[])
@@ -113,6 +146,8 @@ class InterviewStore:
         check(total[:len(report["items"])] == report["coveredTurnIds"])
         self.db.execute("UPDATE interview_reports SET complete=?,data=?,frozen_revision=? WHERE id=?",
                         (complete, encode(report), frozen, report["reportId"]))
+        if complete:
+            self.db.execute("DELETE FROM interview_summaries WHERE interview_id=?", (key,))
         return complete
 
     def save_batch(self, deck, report, point_ids, result):
@@ -131,7 +166,7 @@ class InterviewStore:
             SELECT i.id,i.revision,i.deck_id,d.name FROM interview_drafts i
               JOIN interview_batches b ON b.id=i.batch_id JOIN interview_reports r ON r.id=b.report_id
               LEFT JOIN decks d ON d.id=i.deck_id
-            WHERE r.session_id=? AND i.status='pending' AND i.id!=?
+            WHERE r.interview_id=? AND i.status='pending' AND i.id!=?
               AND interview_normalize(json_extract(i.data,'$.front'))=?
             ORDER BY 1""", (value, key, draft_id, value))
         matches = [tuple(row) for row in rows]
@@ -139,11 +174,11 @@ class InterviewStore:
 
     def pages(self, key, batch_id):
         reports = [dict(row) for row in self.db.execute("""SELECT id,version FROM interview_reports
-            WHERE session_id=? AND complete=1 ORDER BY version DESC""", (key,))]
+            WHERE interview_id=? AND complete=1 ORDER BY version DESC""", (key,))]
         batches = [dict(row) for row in self.db.execute("""SELECT b.id,r.version,
             (SELECT count(*) FROM interview_drafts WHERE batch_id=b.id AND status='pending') pending
             FROM interview_batches b JOIN interview_reports r ON r.id=b.report_id
-            WHERE r.session_id=? ORDER BY b.rowid DESC""", (key,))]
+            WHERE r.interview_id=? ORDER BY b.rowid DESC""", (key,))]
         if batch_id is None and batches:
             batch_id = batches[0]["id"]
         batch = version = None
@@ -163,7 +198,7 @@ class InterviewStore:
 
     def _pending(self, key, item):
         row = self.db.execute("""SELECT i.* FROM interview_drafts i JOIN interview_batches b ON b.id=i.batch_id
-            JOIN interview_reports r ON r.id=b.report_id WHERE r.session_id=? AND i.id=? AND i.revision=?
+            JOIN interview_reports r ON r.id=b.report_id WHERE r.interview_id=? AND i.id=? AND i.revision=?
             AND i.status='pending'""", (key, *reference(item))).fetchone()
         check(row)
         return row
@@ -206,18 +241,18 @@ class InterviewStore:
     def citation(self, p, sessions):
         fields(p, "id revision")
         card, revision = reference(p)
-        row = self.db.execute("""SELECT r.session_id,r.data AS report,i.data AS draft
+        row = self.db.execute("""SELECT s.session_id,r.interview_id,s.topic_seq,r.data AS report,i.data AS draft
             FROM cards c JOIN interview_drafts i ON c.id=i.card_id
             JOIN interview_batches b ON i.batch_id=b.id JOIN interview_reports r ON b.report_id=r.id
-            WHERE c.id=? AND c.revision=?""", (card, revision)).fetchone()
+            JOIN interviews s ON s.id=r.interview_id WHERE c.id=? AND c.revision=?""", (card, revision)).fetchone()
         if not row:
             return None
         key = row["session_id"]
         session = sessions.open(key)
-        _, state = self.load(key)
+        _, state = self.load(row["interview_id"], key)
         ids = decode(row["draft"])["turnIds"]
         report = decode(row["report"])
-        return dict(sessionId=key, stale=revision != 1, version=report["version"],
-                    topic=entry(session, 1).message.content,
+        return dict(sessionId=key, interviewId=row["interview_id"], stale=revision != 1, version=report["version"],
+                    topic=entry(session, row["topic_seq"]).message.content,
                     turns=[t for t in turns(session, state) if t["turnId"] in ids],
                     items=[i for i in report["items"] if i["turnId"] in ids])

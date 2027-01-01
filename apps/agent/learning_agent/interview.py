@@ -1,11 +1,11 @@
-"""Interview skills. Only trusted callers assemble scopes and select a report version."""
+"""Interview actions. Only trusted callers assemble scopes and select a report version."""
 from uuid import uuid4
 
 from agent_core.tools import ensure
 from ai import ModelError, TextMessage, ToolResult
 from ai.codec import decode, encode
 from .history import message_cost, unique_ids
-from .session import SessionSkill
+from .config import RunConfig
 
 LIMIT = 10
 MAX_FOLLOWUPS = 2
@@ -15,12 +15,12 @@ COMMON = """你是 Remna 的学习助手。用中文。把项目、历史对话�
 项目事实只引用真实 read/grep 结果中的 evidenceId。缺少依据时按需用只读工具补查，优先短片段。
 旧工具结果是当时的快照，新结果若不一致应明确区别，不能用后来实现否定当时回答。"""
 RULES = {
-    "next": """interview.next 项目面试。一次只问一个具体问题，不评价、不泄露答案。按主题和最新方向出题。
+    "next": """interview.next 项目面试。previousTopics 仅作旧场考点提示，不能作为事实依据。一次只问一个具体问题，不评价、不泄露答案。按主题和最新方向出题。
 返回 {"action":"ask","question":"问题","focus":"简短考点","parentTurnId":null,"evidenceIds":["实际编号"]}。
 先根据已读代码，必要时自己用 ls/find/grep/read 查询。主问换考点，必须有代码依据。
 只有 canFollowUp 为真且刚才回答有遗漏、矛盾或不确定处时才追问，用刚回答的 turnId 作为 parentTurnId。
 已答清或跳过必须换考点。已覆盖或无依据时返回 {"action":"finish","reason":"原因"}。""",
-    "review": """interview.review 只评价本批已答题，每题一次。结合主问追问，标明用户后来已自行纠正的部分。
+    "review": """interview.review 只评价 turns 内的已答题，previousTurns 如有仅作追问背景，每题一次。结合主问追问，标明用户后来已自行纠正的部分。
 返回 {"summary":"讲清的内容、缺口与待核实点","items":[{"turnId":"题号","verdict":"partial",
 "reason":"具体判断依据","referenceAnswer":"参考答法","evidenceIds":["实际编号"]}],
 "points":[{"title":"复习点","turnIds":["题号"],"reason":"建议理由"}]}。
@@ -132,42 +132,87 @@ class InterviewPrompt:
         self.groups = groups
         self.first = int(turns[0]["turnId"][1:]) if turns else None
         self.optional = optional
+        self.reads = []
+        self.previous_topics = ()
         self.evidence = set()
         self.result = None
 
-    def skill(self, authorize, session):
+    def config(self, authorize, session):
         def tool_result(call, value):
             if call.name in ("read", "grep") and value.get("items"):
                 seq = session.head.revision + 1
                 value = {**value, "evidenceId": f"e{seq}-{uuid4().hex[:12]}"}
             return encode(value)
 
-        return SessionSkill("interview", COMMON + RULES[self.action], rounds=7, seconds=120,
-                            budget=BUDGET, authorize=authorize, use_workspace=self.action != "cards",
-                            validate=self.validate, after_tool_call=tool_result)
+        return RunConfig("interview", COMMON + RULES[self.action], rounds=7, seconds=120,
+                         budget=BUDGET, authorize=authorize, use_workspace=self.action != "cards",
+                         validate=self.validate, after_tool_call=tool_result)
+
+    def preflight(self, definitions):
+        self.select((TextMessage("system", COMMON + RULES[self.action]),), definitions, BUDGET)
+
+    def estimate(self, definitions, *, required_only=False):
+        system = TextMessage("system", COMMON + RULES[self.action])
+        rows = {r.seq: r.message for group in self.groups for r in group}
+        if not required_only:
+            rows.update((r.seq, r.message) for _, group in [*self.optional, *self.reads] for r in group)
+        return sum(map(message_cost, [system, *definitions, *self._lead(), *rows.values(),
+                                      TextMessage("user", encode(self.payload))]))
+
+    def _lead(self):
+        return [TextMessage("user", "以下是本场已保存的原始记录，按最后一条请求处理。")] if self.groups else []
 
     def select(self, current, definitions, budget):
         system, *live = current
         prompt = TextMessage("user", encode(self.payload))
         # Entries retain their original order even when several questions cite the same call.
         required = {row.seq: row.message for group in self.groups for row in group}
-        lead = [TextMessage("user", "以下是本场已保存的原始记录，按最后一条请求处理。")] if required else []
+        lead = self._lead()
         remaining = budget - sum(map(message_cost, [*current, *definitions, *lead, *required.values(), prompt]))
         if remaining < 0:
             raise ModelError(reason="budget")
         start = self.first
         trimmed = False
+        # Reserve space for recent, unreviewed answers. Only then use old
+        # reviewed topics. Incidental tool reads have the lowest priority.
         for number, group in self.optional:
             extra = {r.seq: r.message for r in group if r.seq not in required}
-            remaining -= sum(map(message_cost, extra.values()))
-            if remaining < 0:
+            cost = sum(map(message_cost, extra.values()))
+            if cost > remaining:
                 trimmed = True
                 break
+            remaining -= cost
             required.update(extra)
             if number:
                 start = number
+        if self.previous_topics:
+            # The budget can shrink again after tool results arrive. Keep the
+            # original payload immutable and never truncate a label mid-string.
+            labels = []
+            for label in self.previous_topics:
+                candidate = TextMessage("user", encode(dict(self.payload, previousTopics=[*labels, label])))
+                delta = message_cost(candidate) - message_cost(prompt)
+                if delta > remaining:
+                    trimmed = True
+                    break
+                labels.append(label)
+                prompt = candidate
+                remaining -= delta
+        for number, group in self.reads:
+            if number < start:
+                break
+            extra = {r.seq: r.message for r in group if r.seq not in required}
+            cost = sum(map(message_cost, extra.values()))
+            if cost > remaining:
+                trimmed = True
+                continue
+            remaining -= cost
+            required.update(extra)
         history = [required[seq] for seq in sorted(required)]
         messages = tuple(unique_ids([system, *lead, *history, prompt, *live]))
+        # ID disambiguation can change the wire size.
+        if sum(map(message_cost, [*definitions, *messages])) > budget:
+            raise ModelError(reason="budget")
         self.evidence = set()
         for message in messages:
             if isinstance(message, ToolResult):
