@@ -32,6 +32,8 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 
 ## PR 检查
 
+按[分支与交付约定](AGENTS.md#分支与交付)，小型体验修复和日常文档更新在最新 `main` 上自检后直接提交、推送。大型开发使用工作分支和 PR。直接推送不会触发下方的 PR 检查。
+
 发往 `main` 的 PR 由 [GitHub Actions](.github/workflows/ci.yml) 在 Ubuntu 上运行 `Remna checks`。同一 PR 有新提交时取消旧任务。安装锁定依赖后依次执行以下命令。
 
 ```sh

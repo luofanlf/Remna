@@ -16,7 +16,7 @@
 
 ## 准备与复跑
 
-每次提 PR 后，Codex 启动独立 QA 子 Agent。以 PR 最新提交为待测版本，核对相对目标分支的改动，按影响范围选择回归项。报告写明测试 SHA、环境、结果、失败复现步骤和未覆盖项。GitHub Actions 结果单独列出。
+按[分支与交付约定](../AGENTS.md#分支与交付)，小改动直接在 `main` 上按影响范围自检，按需独立复验。大型开发提 PR 后，Codex 启动独立 QA 子 Agent。以 PR 最新提交为待测版本，核对相对目标分支的改动，按影响范围选择回归项。报告写明测试 SHA、环境、结果、失败复现步骤和未覆盖项。GitHub Actions 结果单独列出。
 
 启动前先读[项目根目录的后台约定](../AGENTS.md)。自定义 Playwright 配置需将 `REMNA_BACKGROUND=1` 传给所有 Electron 子进程。先核对目标版本，历史候选 `0ca4134` 没有此开关，不能直接在用户桌面运行下方窗口命令。旧版可在隔离的 macOS 图形会话中验收，或经用户同意后做前台专项。新构建结果单列，不能替代旧候选的验收。
 
@@ -171,4 +171,4 @@ env -u ELECTRON_RUN_AS_NODE REMNA_BACKGROUND=0 "$APP/Contents/MacOS/Remna" --use
 
 **M11 复跑。** [后台端到端](../tests/interview.spec.ts)使用隔离资料库、临时项目与回环 SSE 服务，贯穿暂停重启、追问、复盘、选点、草稿确认和卡背回查。可运行 `REMNA_BACKGROUND=1 pnpm e2e tests/interview.spec.ts`。后端的[业务回归](../apps/agent/test_interviews.py)和[升级回滚](../apps/agent/test_storage.py)随 `pnpm test:backend` 执行。模拟回答验证请求范围、校验规则和状态变化，无法证明实际模型判断准确。
 
-**随功能复验。** 每步开发自检后，由独立 QA 子 Agent 对相同提交复验差异和受影响入口，单列 CI 与本机复验结果。优先使用临时目录、模拟模型和隐藏窗口。用熟悉的项目核对追问价值和隔日回忆属于自愿体验反馈，不能用自动测试代填。
+**随功能复验。** 独立 QA 子 Agent 对开发者自检过的同一提交复验差异和受影响入口，单列 CI 与本机复验结果。优先使用临时目录、模拟模型和隐藏窗口。用熟悉的项目核对追问价值和隔日回忆属于自愿体验反馈，不能用自动测试代填。
