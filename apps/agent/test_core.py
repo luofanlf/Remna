@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 from ai import ModelError, ModelResponse, ToolCall
 from backend.inputs import size
 from agent_core import Agent, AgentRun
-from learning_agent import skills
+from learning_agent import actions
 from learning_agent.tools import Section
 from backend.errors import Failure
 from backend.reviews import compact, validate_feedback
@@ -27,10 +27,10 @@ def batch(*calls):
 
 
 def generate(model, section):
-    return skills.generate(Agent(AgentRun("test", 5, 6), model), section)
+    return actions.generate(Agent(AgentRun("test", 5, 6), model), section)
 
 
-class LearningSkillsTest(unittest.IsolatedAsyncioTestCase):
+class LearningActionsTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         sample = SAMPLES["generate"]["input"]
         self.section = sample["section"]
@@ -105,6 +105,6 @@ class LearningSkillsTest(unittest.IsolatedAsyncioTestCase):
         for reply in (batch(tool("list_decks")), ModelError(400), answer(SAMPLES["grade"]["invalid"])):
             model = AsyncMock(side_effect=[reply])
             with self.assertRaises((Failure, ModelError)):
-                await skills.grade(Agent(AgentRun("test", 1, 1), model), {}, validate_feedback)
+                await actions.grade(Agent(AgentRun("test", 1, 1), model), {}, validate_feedback)
             self.assertEqual(model.await_count, 1)
             self.assertEqual(model.await_args.args[0].tools, ())

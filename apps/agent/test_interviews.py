@@ -43,7 +43,7 @@ def selection(d, allow=False):
                 back=d["back"], duplicateKey=d["duplicateKey"], allowDuplicate=allow)
 
 
-class InterviewTest(unittest.IsolatedAsyncioTestCase):
+class InterviewCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -150,6 +150,8 @@ class InterviewTest(unittest.IsolatedAsyncioTestCase):
         self.interview = interview
         await self.command("resume", workspaceId=await self.select(), base=self.native.base, model="text")
 
+
+class InterviewTest(InterviewCase):
     async def test_two_first_questions_receipts_and_old_review_after_restart(self):
         with self.assertRaises(Failure):
             await self.again()

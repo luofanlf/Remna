@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from ai import ModelError, Usage, transport
 from agent_core import Agent, AgentRun
-from learning_agent import skills
+from learning_agent import actions
 from learning_agent.tools import Section
 from backend.credentials import address
 from backend.errors import Failure
@@ -114,7 +114,7 @@ class ProviderTest(Loopback):
         })]
         usage = []
         client = await self.app.operations.settings.text_client("chat", usage_log=usage)
-        result = await skills.generate(Agent(AgentRun("test", 5, 6), client.complete), self.section())
+        result = await actions.generate(Agent(AgentRun("test", 5, 6), client.complete), self.section())
         self.assertEqual(result, [])
         first, second = [json.loads(body) for _, body in self.requests]
         self.assertEqual([tool["function"]["name"] for tool in first.pop("tools")],
@@ -133,7 +133,7 @@ class ProviderTest(Loopback):
             ]}}]}
         client = await self.app.operations.settings.text_client("chat")
         with self.assertRaises(ModelError):
-            await skills.generate(Agent(AgentRun("test", 5, 6), client.complete), self.section())
+            await actions.generate(Agent(AgentRun("test", 5, 6), client.complete), self.section())
         self.assertEqual(len(self.requests), 1)
 
     async def test_audio_and_privacy(self):

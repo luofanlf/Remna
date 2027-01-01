@@ -5,7 +5,7 @@ import unittest
 
 from ai import ModelError, ModelResponse, TextDelta, ToolCallDelta
 from agent_core import Agent, AgentRun
-from learning_agent import skills
+from learning_agent import actions
 from learning_agent.preview import GradePreview, MAX_PREFIX, snapshot
 
 
@@ -64,7 +64,7 @@ class PreviewTest(unittest.IsolatedAsyncioTestCase):
         agent = Agent(AgentRun("test", 1, 1), complete)
         agent.subscribe(states.append)
         with self.assertRaises(ModelError):
-            await skills.grade(agent, {}, dict, results.append)
+            await actions.grade(agent, {}, dict, results.append)
         self.assertEqual([x["feedback"] for x in results], ["临时"])
         self.assertEqual([state.phase for state in states].count("message_update"), 2)
         self.assertNotIn("临时", str(states))

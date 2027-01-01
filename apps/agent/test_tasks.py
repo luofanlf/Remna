@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from ai import TextDelta
 from ai.openai_compatible import OpenAICompatible
-from learning_agent import skills
+from learning_agent import actions
 from backend.backup import capture
 from backend.errors import Failure
 from backend.inputs import new_id
@@ -214,8 +214,9 @@ class TaskTest(unittest.IsolatedAsyncioTestCase):
     async def test_skill_timeout_no_retry(self):
         async def slow(request):
             await asyncio.sleep(10)
-        skill = skills.Skill(skills.GRADE_ANSWER.prompt, 1, .025)
-        with patch.object(skills, "GRADE_ANSWER", skill), patch.object(OpenAICompatible, "complete", side_effect=slow) as chat:
+        from dataclasses import replace
+        config = replace(actions.GRADE_ANSWER, seconds=.025)
+        with patch.object(actions, "GRADE_ANSWER", config), patch.object(OpenAICompatible, "complete", side_effect=slow) as chat:
             result = await self.wait(await self.start(self.grade))
             self.assertEqual(result["code"], "model")
             self.assertEqual(chat.await_count, 1)

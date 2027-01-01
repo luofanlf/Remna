@@ -1,8 +1,6 @@
 """Build purpose-specific projections from the application's authorized session records."""
-from ai import TextMessage
-from ai.codec import encode
-from .history import message_cost
-from .interview import BUDGET, InterviewPrompt, LIMIT, MAX_FOLLOWUPS
+from . import interview
+from .interview import InterviewPrompt, LIMIT, MAX_FOLLOWUPS
 
 
 def material(turn):
@@ -25,43 +23,53 @@ def next_question(topic, direction, turns, history, groups):
     # and incidental file tools can only be added as complete groups.
     first = max(0, len(turns) - chain - 1)
     required = groups([ref for t in turns[first:] for ref in t["evidenceIds"]])
+    for dialogue, _ in history[first:]:
+        required.append(dialogue)
+
+    # Select whole earlier chains before any unrelated project reads. A
+    # follow-up without the answer it amends would misrepresent the user.
     optional = []
-    for n in reversed(range(len(turns))):
-        dialogue, tools = history[n]
-        if n >= first:
-            required.append(dialogue)
-            if tools:
-                optional.append((None, tools))
-        else:
-            refs = groups(turns[n]["evidenceIds"])
-            optional.append((n+1, [*dialogue, *tools, *(r for group in refs for r in group)]))
+    end = first
+    while end:
+        root = end - 1
+        while root and turns[root]["parentTurnId"]:
+            root -= 1
+        rows = [row for dialogue, _ in history[root:end] for row in dialogue]
+        refs = groups([ref for t in turns[root:end] for ref in t["evidenceIds"]])
+        optional.append((root + 1, rows + [row for group in refs for row in group]))
+        end = root
     prompt = InterviewPrompt("next", payload, turns, required, optional)
+    prompt.reads = [(n, tools) for n, (_, tools) in reversed(list(enumerate(history, 1))) if tools]
     prompt.first = first + 1 if turns else None
     return prompt
 
 
-def review_batches(turns, covered, groups):
-    remaining = [material(t) for t in turns if t["answer"] is not None][covered:]
+def review_batches(turns, covered, groups, definitions):
+    """Partition only at roots. Even an oversized chain must fail as a unit."""
+    answered = [material(t) for t in turns if t["answer"] is not None]
     batches = []
-    # Reserve space for instructions, tool definitions and possible follow-up reads.
-    # Each real send is independently checked by InterviewPrompt.select.
-    while remaining:
-        for count in range(len(remaining), 0, -1):
-            selected = remaining[:count]
-            evidence = groups([ref for t in selected for ref in t["evidenceIds"]])
-            payload = dict(turns=selected)
-            cost = message_cost(TextMessage("user", encode(payload))) + sum(
-                message_cost(r.message) for group in evidence for r in group)
-            if cost > BUDGET - 9000 and count > 1:
+    while covered < len(answered):
+        # A partial v8 review might have stopped inside a chain. Include its
+        # already graded prefix as context without grading those answers twice.
+        root = covered
+        while root and answered[root]["parentTurnId"]:
+            root -= 1
+        for end in range(len(answered), covered, -1):
+            if end < len(answered) and answered[end]["parentTurnId"]:
                 continue
-            if count < len(remaining) and remaining[count]["parentTurnId"]:
-                root = count - 1
-                while root > 0 and selected[root]["parentTurnId"]:
-                    root -= 1
-                if root:  # Prefer to put the whole chain in the next batch.
-                    continue
-            batches.append(InterviewPrompt("review", payload, selected, evidence))
-            remaining = remaining[count:]
+            selected = answered[covered:end]
+            evidence = groups([ref for t in answered[root:end] for ref in t["evidenceIds"]])
+            payload = dict(turns=selected)
+            if root < covered:
+                payload["previousTurns"] = answered[root:covered]
+            prompt = InterviewPrompt("review", payload, selected, evidence)
+            # Reserve space for a follow-up project read. For a single chain
+            # the actual request budget is the hard limit, checked on each send.
+            if (any(not t["parentTurnId"] for t in selected[1:])
+                    and prompt.estimate(definitions) > interview.BUDGET - 4096):
+                continue
+            batches.append(prompt)
+            covered = end
             break
     return batches
 

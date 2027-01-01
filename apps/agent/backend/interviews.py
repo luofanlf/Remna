@@ -10,6 +10,7 @@ from .errors import check, require
 from .inputs import fields, integer, new_id, page, text
 from .interview_store import InterviewStore, entry, turns
 from .interview_runs import InterviewRun
+from .interview_memory import prepare
 from .tasks import uuid_value
 
 
@@ -86,9 +87,13 @@ class Interviews:
         row, state = self.store.load(interview, key)
         session = self.sessions.open(key)
         report = self.store.report(interview, uuid_value(p["reportId"]) if "reportId" in p else None)
+        context = dict(sources=[], fingerprint="", canSummarize=False)
+        if self.authorized(session, interview) and state["phase"] == "next" and key not in self.tasks.active:
+            context = prepare(self.learning, self.store, session, row, state,
+                              self.access.queue, self.access.id).preview()
         return dict(**self._summary(row, state, session), deckId=row["deck_id"], revision=session.head.revision,
                     grantId=self.access.id if self.authorized(session, interview) else None, service=state["service"],
-                    sessionInfo=self.store.info(key), context=dict(sources=[], fingerprint="", canSummarize=False),
+                    sessionInfo=self.store.info(key), context=context,
                     remaining=LIMIT-len(state["turns"]), reason=state.get("reason", ""),
                     unusedDirection=state.get("unused", False), truncated=state.get("truncated", False),
                     contextStart=state.get("start"), turns=turns(session, state),
@@ -187,6 +192,8 @@ class Interviews:
         if action == "resume":
             return await self._grant(p, session, op, signature)
         if action in ("pause", "end"):
+            if action == "pause" and self.authorized(session):
+                check(self.authorized(session, interview))
             if self.authorized(session):
                 self.detach()
             if action == "pause":
@@ -243,7 +250,11 @@ class Interviews:
         action = p.get("action")
         require(action in ("next", "review", "cards"))
         extra = " reportId reportVersion pointIds" if action == "cards" else ""
-        fields(p, "sessionId interviewId expectedRevision grantId action" + extra)
+        fields(p, "sessionId interviewId expectedRevision grantId action" + extra,
+               "history" if action == "next" else "")
+        if "history" in p:
+            fields(p["history"], "fingerprint summarize")
+            require(type(p["history"]["summarize"]) is bool)
         key = uuid_value(p["sessionId"])
         queue = self.directions(key, uuid_value(p["interviewId"]), uuid_value(p["grantId"]))
         check(key not in self.tasks.active)

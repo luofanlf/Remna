@@ -1,7 +1,7 @@
 """Local interview read models. Evidence resolves to immutable M10 messages, never to live files."""
 from hashlib import sha256
 
-from ai import ModelResponse, ToolResult
+from ai import ModelResponse, TextMessage, ToolResult
 from ai.codec import decode, encode
 from learning_agent.interview import normalize
 from .errors import check, require
@@ -10,20 +10,27 @@ from .library import insert_card
 
 
 def entry(session, seq):
-    row, = session.page(seq - 1, 1)
-    check(row.seq == seq)
-    return row
+    rows = session.page(seq - 1, 1)
+    check(rows and rows[0].seq == seq)
+    return rows[0]
 
 
 def turns(session, state):
     result = []
     for n, turn in enumerate(state["turns"], 1):
-        value = decode(entry(session, turn["question"]).message.content)
-        answer = turn.get("answer")
+        question = entry(session, turn["question"])
+        check(isinstance(question.message, ModelResponse) and not question.message.tool_calls)
+        value = decode(question.message.content)
+        answer = None
+        if "answer" in turn:
+            message = entry(session, turn["answer"]).message
+            check(isinstance(message, TextMessage) and message.role == "user" and message.content.strip()
+                  and not turn["skipped"] and turn["question"] < turn["answer"])
+            answer = message.content
         result.append(dict(turnId=f"t{n}", question=value["question"].strip(), focus=value["focus"].strip(),
                            parentTurnId=value["parentTurnId"], evidenceIds=value["evidenceIds"],
                            direction=turn["direction"], skipped=turn["skipped"],
-                           answer=entry(session, answer).message.content if answer else None))
+                           answer=answer))
     return result
 
 
@@ -106,7 +113,7 @@ class InterviewStore:
             group.append(entry(session, record["answer"]))
         return group, groups
 
-    def report(self, key, report_id=None, *, complete=True):
+    def report(self, key, report_id=None, *, complete=True, frozen=None):
         sql = "SELECT * FROM interview_reports WHERE interview_id=? AND complete=?"
         args = [key, complete]
         if report_id is not None:
@@ -114,10 +121,15 @@ class InterviewStore:
             args.append(report_id)
         row = self.db.execute(sql + " ORDER BY version DESC LIMIT 1", args).fetchone()
         check(row or report_id is None)
-        return decode(row["data"]) if row else None
+        if not row:
+            return None
+        report = decode(row["data"])
+        check(report["reportId"] == row["id"] and report["version"] == row["version"])
+        check(frozen is None or frozen == row["frozen_revision"])
+        return report
 
     def save_review(self, key, previous, result, total, frozen):
-        report = self.report(key, complete=False)
+        report = self.report(key, complete=False, frozen=frozen)
         if not report:
             report = dict(reportId=new_id(), version=previous["version"] + 1 if previous else 1,
                           summary="", coveredTurnIds=[], items=[], points=[])
@@ -134,6 +146,8 @@ class InterviewStore:
         check(total[:len(report["items"])] == report["coveredTurnIds"])
         self.db.execute("UPDATE interview_reports SET complete=?,data=?,frozen_revision=? WHERE id=?",
                         (complete, encode(report), frozen, report["reportId"]))
+        if complete:
+            self.db.execute("DELETE FROM interview_summaries WHERE interview_id=?", (key,))
         return complete
 
     def save_batch(self, deck, report, point_ids, result):
