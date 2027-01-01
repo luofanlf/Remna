@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { lstat, open, realpath, rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import type { Kind, Update } from '../../shared/ai'
+import { probeResultSchema, type Kind, type Update } from '../../shared/ai'
 import { TaskError } from '../task-error'
 import { backendTasks } from './backend-tasks'
 import { attachCredentials, type NativeStorage } from './credentials'
@@ -139,7 +139,7 @@ export async function startBackend(command: ReturnType<typeof agentCommand>, dat
       settings: async (kind: Kind) => settings.parse(await request('settings.read', { kind }, 15_000)),
       configure: async (kind: Kind, update: Update) => settings.parse(await change(kind, update)),
       probe: async (update: Update, requestId: string = randomUUID()) =>
-        z.string().parse(await change('text', update, requestId)),
+        probeResultSchema.parse(await change('text', update, requestId)),
       transcribe, cancel, importDocument,
       acceptDrafts: (params: Record<string, unknown>) => drafts('draft.accept', params),
       checkDrafts: (params: Record<string, unknown>) => drafts('draft.check', params),

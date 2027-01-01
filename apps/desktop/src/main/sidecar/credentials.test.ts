@@ -162,7 +162,7 @@ test('本机模型验证三次探测仅解密一次、语音分块和取消后�
     if (!address || typeof address === 'string') throw new Error('未监听回环地址')
     const target = { base: 'http://127.0.0.1:' + address.port, model: 'local' }
     await backend.configure('text', { ...target, key: 'mock-text' })
-    expect(await backend.probe(target)).toBe('对话可用 · JSON 可用 · 工具可用')
+    expect(await backend.probe(target)).toEqual({ chat: true, json: true, tools: true })
     expect(storage.decryptString).toHaveBeenCalledTimes(1)
     expect(headers).toEqual(Array(3).fill('Bearer mock-text'))
     await backend.configure('speech', { ...target, key: 'mock-speech' })
@@ -178,7 +178,7 @@ test('本机模型验证三次探测仅解密一次、语音分块和取消后�
     await cancelled
     expect(headers.at(-1)).toBe('Bearer temporary')
     expect((await backend.settings('text')).model).toBe('local')
-    expect(await backend.probe(target)).toContain('工具可用')
+    expect(await backend.probe(target)).toEqual({ chat: true, json: true, tools: true })
     expect(headers.at(-1)).toBe('Bearer mock-text')
   } finally {
     server.closeAllConnections()

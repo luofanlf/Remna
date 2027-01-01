@@ -25,6 +25,8 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
   let firstSections = 0
   let resumeGrade: (() => void) | undefined
   let resumeCards: (() => void) | undefined
+  let resumeProbe: (() => void) | undefined
+  let toolProbes = 0
   const event = (delta: object, finish_reason: string | null = null) =>
     'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
   const end = 'data: [DONE]\n\n'
@@ -116,6 +118,12 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
       res.end(JSON.stringify({ choices: [{ message: { content: valid } }] }))
       return
     }
+    // Hold the last check on retest, then let the model decline tool calls.
+    if (payload.tools && ++toolProbes === 2) {
+      await new Promise<void>(resolve => { resumeProbe = resolve; res.once('close', resolve) })
+      res.writeHead(400).end()
+      return
+    }
     const message = payload.tools ? {
       tool_calls: [{ id: '1', type: 'function', function: { name: 'ping', arguments: '{}' } }]
     } : { content: JSON.stringify({ ok: true }) }
@@ -165,14 +173,41 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           expect(await readFile(join(folder, 'text-model.json'), 'utf8')).not.toContain(key)
         } else {
           await button('模型设置').click()
+          const settings = page.getByRole('dialog', { name: '模型设置' })
+          const status = settings.getByRole('status')
+          const icons = status.locator('svg')
           await expect(page.getByLabel('API Key')).toHaveValue('')
+          await expect(status).toHaveCount(0)
+          await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
           await button('测试连接').click()
-          await expect(page.getByRole('status')).toContainText('工具可用')
+          await expect(status).toContainText(/对话可用.*JSON 可用.*工具可用/)
+          await expect(icons).toHaveCount(3)
+          await settings.screenshot({ path: test.info().outputPath('probe-success.png') })
+
+          await button('测试连接').click()
+          await expect.poll(() => !!resumeProbe).toBe(true)
+          await expect(status).toHaveText('正在测试连接…')
+          await expect(icons).toHaveCount(1)
+          expect(await icons.evaluate(icon => getComputedStyle(icon).animationName)).not.toBe('none')
+          await expect(settings.locator('button[value=test]')).toBeDisabled()
+          await expect(button('保存')).toBeDisabled()
+          await expect(page.getByLabel('模型名称')).toBeDisabled()
+          await settings.screenshot({ path: test.info().outputPath('probe-loading.png') })
+          resumeProbe!()
+          await expect(status).toContainText(/对话可用.*JSON 可用.*工具未验证/)
+          await expect(icons).toHaveCount(3)
+          await page.emulateMedia({ colorScheme: 'dark' })
+          await settings.screenshot({ path: test.info().outputPath('probe-partial.png') })
+          await page.emulateMedia({ colorScheme: null, reducedMotion: null })
           const config = await page.evaluate(() => window.remna.settings('text'))
           expect(config).toEqual({ base, model: 'mock-model', hasKey: true })
           await page.getByLabel('API 地址').fill(base + '/changed')
+          await expect(status).toHaveCount(0)
           await button('测试连接').click()
-          await expect(page.getByRole('status')).toContainText('重新输入密钥')
+          await expect(status).toContainText('重新输入密钥')
+          await expect(icons).toHaveCount(1)
+          await button('语音').click()
+          await expect(status).toHaveCount(0)
           await button('取消').click()
           await button('创建第一个分类').click()
           await page.getByLabel('分类名称').fill('Redis')

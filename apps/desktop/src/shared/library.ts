@@ -3,7 +3,7 @@ import type { DeleteInterviewProject, Evidence, EvidenceRequest, Interview, Inte
 import type { SteeringCommand, SteeringState, SteeringTarget, Task, TaskResult, TaskUpdate } from './tasks'
 import type { DuplicateCheck, DuplicateResult, FollowUpCommand, FollowUpQuery, FollowUpReceipt } from './follow-up'
 import type { Source, Batch, Citation, DocumentFormat, DocumentImport } from './document'
-import { feedbackSchema, type Kind, type Settings, type Update } from './ai'
+import { feedbackSchema, type Kind, type ProbeResult, type Settings, type Update } from './ai'
 import { z } from 'zod'
 
 interface Counts {
@@ -100,7 +100,7 @@ declare global {
       cancelTranscription: (requestId: string) => Promise<void>
       settings: (kind: Kind) => Promise<Settings>
       configure: (kind: Kind, update: Update) => Promise<Settings>
-      probe: (update: Update) => Promise<string>
+      probe: (update: Update) => Promise<ProbeResult>
       library: (request: LibraryAction) => Promise<Library>
       preview: (card: Reference) => Promise<Preview>
       answer: (card: Reference) => Promise<string>

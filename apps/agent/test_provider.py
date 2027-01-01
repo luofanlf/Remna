@@ -96,13 +96,31 @@ class ProviderTest(Loopback):
         self.body = {"choices": [{"message": {"content": '{"ok":true}'}}]}
         result = await self.call("settings.probe", kind="text", requestId=new_id(),
                                  base=self.base, model="probe")
-        self.assertEqual(result, "对话可用 · JSON 可用 · 工具未验证")
+        self.assertEqual(result, dict(chat=True, json=True, tools=False))
         self.assertEqual(len(self.requests), 3)
         for header, body in self.requests:
             self.assertIn(b"POST /v1/chat/completions ", header)
             self.assertIn(b"Bearer synthetic-test-only", header)
             self.assertNotIn(b"synthetic-test-only", body)
             self.assertEqual(json.loads(body)["model"], "probe")
+
+    async def test_probe_can_verify_tools_without_json(self):
+        self.replies = [
+            (200, {"choices": [{"message": {"content": "OK"}}]}),
+            (400, {}),
+            (200, {"choices": [{"message": {"tool_calls": [{"function": {"name": "ping"}}]}}]})
+        ]
+        result = await self.call("settings.probe", kind="text", requestId=new_id(),
+                                 base=self.base, model="probe")
+        self.assertEqual(result, dict(chat=True, json=False, tools=True))
+        self.assertEqual(len(self.requests), 3)
+
+    async def test_failed_chat_probe_stops_before_optional_checks(self):
+        self.status = 401
+        with self.assertRaises(Failure) as failure:
+            await self.call("settings.probe", kind="text", requestId=new_id(), base=self.base, model="probe")
+        self.assertEqual(failure.exception.code, -32011)
+        self.assertEqual(len(self.requests), 1)
 
     def section(self):
         return Section({"location": "1", "text": "x" * 3800}, 0, 1, "", "", list, lambda _: [], lambda: None)
