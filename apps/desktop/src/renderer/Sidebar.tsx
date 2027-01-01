@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { GalleryVerticalEnd, Layers, MessagesSquare, PanelLeft } from 'lucide-react'
+import { Layers, MessagesSquare, PanelLeft } from 'lucide-react'
 import { useView } from './store'
 
 interface Props {
@@ -13,7 +13,7 @@ export function Sidebar({ interview = false, disabled, switchSpace, children }: 
   const collapsed = useView(state => state.collapsed)
   if (collapsed) return null
   return <aside>
-    <div className="brand"><GalleryVerticalEnd size={21} strokeWidth={2.1} />Remna</div>
+    <div className="brand">Remna</div>
     <div className="switch space-switch" role="group" aria-label="切换学习空间">
       <button aria-pressed={!interview} onClick={interview ? switchSpace : undefined} disabled={interview && disabled}>
         <Layers />闪卡

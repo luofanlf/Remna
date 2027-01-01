@@ -16,7 +16,10 @@ if (background && process.platform === 'darwin') app.setActivationPolicy('access
 async function start() {
   if (!app.requestSingleInstanceLock()) return app.quit()
   await app.whenReady()
-  if (background && process.platform === 'darwin') app.dock?.hide()
+  if (process.platform === 'darwin') {
+    if (background) app.dock?.hide()
+    else if (!app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'build/icon.png'))
+  }
   const dir = app.getPath('userData')
   const window = new BrowserWindow({
     title: 'Remna',
