@@ -1,8 +1,11 @@
 import { expect, test } from '@playwright/test'
+import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchInterview as launchDesktop } from './interview-app'
+import { configureText, launchInterview as launchDesktop } from './interview-app'
 
 test('文本模型设置损坏时仍可自评，修复配置后可原地重新读取', async ({}, info) => {
   const folder = await mkdtemp(join(tmpdir(), 'remna-settings-'))
@@ -46,4 +49,123 @@ test('文本模型设置损坏时仍可自评，修复配置后可原地重新�
       await expect(button('保存')).toBeEnabled()
     } finally { await app.close() }
   } finally { await rm(folder, { recursive: true, force: true }) }
+})
+
+test('已保存的密钥默认收起，试用与取消更换不落盘，确认删除只影响所选服务', async ({}, info) => {
+  const folder = await mkdtemp(join(tmpdir(), 'remna-key-'))
+  const original = crypto.randomUUID()
+  const replacement = crypto.randomUUID()
+  let accepted: string = original
+  const server = createServer((req, res) => {
+    req.resume()
+    if (req.headers.authorization !== 'Bearer ' + accepted) return res.writeHead(401).end()
+    res.end(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }))
+  })
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/v1'
+    const app = await launchDesktop(folder)
+    try {
+      const page = await app.firstWindow()
+      const open = page.getByRole('button', { name: '模型设置', exact: true })
+      const dialog = page.getByRole('dialog', { name: '模型设置' })
+      const button = (name: string) => dialog.getByRole('button', { name, exact: true })
+      const key = dialog.getByLabel('API Key', { exact: true })
+      const saved = dialog.getByRole('group', { name: '已保存的密钥' })
+      const probe = async (expected: string) => {
+        accepted = expected
+        await button('测试连接').click()
+        await expect(dialog.getByRole('status')).toContainText('对话可用')
+      }
+      await configureText(page, base, 'mock-text', original)
+      await open.click()
+      await expect(saved).toBeVisible()
+      await expect(saved).toContainText('已加密保存')
+      await expect(key).toHaveCount(0)
+      await dialog.screenshot({ path: info.outputPath('settings-key-saved.png') })
+      const file = join(folder, 'text-model.json')
+      const before = await readFile(file)
+      await button('更换').click()
+      await expect(key).toHaveAttribute('type', 'password')
+      await expect(key).toBeFocused()
+      await expect(button('保存')).toBeDisabled()
+      await expect(button('测试连接')).toBeDisabled()
+      await key.fill(replacement)
+      await key.press('Enter')
+      await expect(dialog.getByRole('status')).toHaveCount(0)
+      await probe(replacement)
+      expect((await readFile(file)).equals(before)).toBe(true)
+      await button('取消更换').click()
+      await expect(saved).toBeVisible()
+      await expect(button('更换')).toBeFocused()
+      await expect(dialog.getByRole('status')).toHaveCount(0)
+      await probe(original)
+      await button('更换').click()
+      await expect(key).toHaveValue('')
+      await key.fill(replacement)
+      await button('保存').click()
+      await open.click()
+      await probe(replacement)
+
+      await button('语音').click()
+      await dialog.getByLabel('API 地址').fill(base)
+      await dialog.getByLabel('模型名称').fill('mock-speech')
+      await expect(key).toHaveAttribute('type', 'password')
+      await key.fill(crypto.randomUUID())
+      await button('保存').click()
+      await open.click()
+      const speechFile = join(folder, 'speech-model.json')
+      const speech = await readFile(speechFile)
+      const address = dialog.getByLabel('API 地址')
+      const model = dialog.getByLabel('模型名称')
+      const stream = dialog.getByLabel(/流式输出/)
+      await address.fill(base + '/draft')
+      await model.fill('unsaved')
+      await stream.uncheck()
+      const confirm = page.getByRole('alertdialog', { name: '删除文本模型的 API Key？' })
+      await button('删除').click()
+      await expect(confirm).toContainText('mock-text')
+      await confirm.screenshot({ path: info.outputPath('settings-key-delete.png') })
+      await confirm.press('Escape')
+      await expect(confirm).toHaveCount(0)
+      await expect(button('删除')).toBeFocused()
+      await button('删除').click()
+      await confirm.getByRole('button', { name: '取消', exact: true }).click()
+      await expect(saved).toBeVisible()
+      expect(await page.evaluate(() => window.remna.settings('text'))).toEqual({ base, model: 'mock-text', hasKey: true })
+      await button('删除').click()
+      await confirm.getByRole('button', { name: '确认删除', exact: true }).click()
+      await expect(key).toHaveValue('')
+      await expect(key).toBeFocused()
+      await expect(dialog.getByRole('status')).toHaveText('已从本机删除 API Key')
+      await expect(saved).toHaveCount(0)
+      await expect(address).toHaveValue(base + '/draft')
+      await expect(model).toHaveValue('unsaved')
+      await expect(stream).not.toBeChecked()
+      expect(await page.evaluate(() => window.remna.settings('text'))).toEqual({ base, model: 'mock-text', hasKey: false })
+      expect((await readFile(speechFile)).equals(speech)).toBe(true)
+      await button('语音').click()
+      await expect(saved).toBeVisible()
+      await expect(key).toHaveCount(0)
+      const text = await readFile(file)
+      await button('更换').click()
+      await expect(button('保存')).toBeDisabled()
+      await expect(button('测试连接')).toHaveCount(0)
+      await key.fill(crypto.randomUUID())
+      await key.press('Enter')
+      await button('取消更换').click()
+      expect((await readFile(speechFile)).equals(speech)).toBe(true)
+      await button('删除').click()
+      const speechConfirm = page.getByRole('alertdialog', { name: '删除语音模型的 API Key？' })
+      await speechConfirm.getByRole('button', { name: '确认删除', exact: true }).click()
+      await expect(key).toHaveValue('')
+      expect(await page.evaluate(() => window.remna.settings('speech'))).toEqual({ base, model: 'mock-speech', hasKey: false })
+      expect((await readFile(file)).equals(text)).toBe(true)
+    } finally { await app.close() }
+  } finally {
+    server.closeAllConnections()
+    server.close()
+    await rm(folder, { recursive: true, force: true })
+  }
 })

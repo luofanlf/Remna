@@ -31,7 +31,7 @@ function description(channel: string, error: unknown) {
   if (error instanceof TaskError) return error.message
   if (error instanceof BackendRpcError) {
     if (error.code === -32004) {
-      if (channel === 'configure' || channel === 'probe') return '更换地址后请重新输入密钥，或清除原密钥'
+      if (channel === 'configure' || channel === 'probe') return '更换地址后，请更换或删除已保存的 API Key'
       if (channel === 'interview:deleteProject') return '仅可删除空项目，请刷新项目后重试'
       if (channel.startsWith('interview:')) return '面试或分类已变化，请核对项目、模型服务和最新记录'
       if (channel === 'preview') return expired
