@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CircleAlert, CircleCheck, CircleX, LoaderCircle } from 'lucide-react'
-import type { Kind, ProbeResult, Settings } from '../shared/ai'
+import { settingsReadErrors, type Kind, type ProbeResult, type Settings } from '../shared/ai'
 
 type Feedback = 'testing' | 'saving' | ProbeResult | { error: string }
 
@@ -32,15 +32,22 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
   const dialog = useRef<HTMLDialogElement>(null)
   const [kind, setKind] = useState<Kind>(initial)
   const [config, setConfig] = useState<Settings>()
+  const [retry, setRetry] = useState(0)
   const [feedback, setFeedback] = useState<Feedback>()
   const busy = feedback === 'testing' || feedback === 'saving'
+  const canRetryRead = !config && typeof feedback === 'object' && 'error' in feedback
+    && feedback.error !== settingsReadErrors.disconnected
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     let active = true
     window.remna.settings(kind).then(value => { if (active) setConfig(value) })
-      .catch(() => { if (active) setFeedback({ error: '无法读取设置' }) })
+      .catch(error => {
+        if (!active) return
+        const message = String(error).split('Error: ').pop()
+        setFeedback({ error: Object.values(settingsReadErrors).find(text => text === message) ?? settingsReadErrors.unavailable })
+      })
     return () => { active = false }
-  }, [kind])
+  }, [kind, retry])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -92,8 +99,13 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
         <small>{kind === 'text' ? '提交批改会发送卡片正反面和你的回答。测试连接只发送测试消息。' :
           '结束录音后，将音频发送至此地址转写。'}</small>
       </fieldset>}
+      {!config && !feedback && <p className="probe-status quiet" role="status">正在读取模型设置…</p>}
       {feedback && <SettingsFeedback state={feedback} />}
       <footer>
+        {canRetryRead && <button type="button" onClick={() => {
+          setFeedback(undefined)
+          setRetry(value => value + 1)
+        }}>重新读取</button>}
         {kind === 'text' && <button disabled={!config || busy} value="test">{feedback === 'testing' ? '连接中…' : '测试连接'}</button>}
         <button type="button" onClick={close}>取消</button>
         <button className="primary" disabled={!config || busy}>{feedback === 'saving' ? '保存中…' : '保存'}</button>

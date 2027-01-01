@@ -1,6 +1,13 @@
 import { z } from 'zod'
 
 export type Kind = 'text' | 'speech'
+export const settingsReadErrors = {
+  file: '模型设置读取失败，请检查配置文件格式和访问权限',
+  timeout: '读取模型设置超时，请稍后重试',
+  disconnected: '模型设置通道已断开。请先保留当前输入，按 ⌘Q 退出后重新打开 Remna。',
+  unavailable: '暂时无法读取模型设置，请稍后重试'
+} as const
+
 interface Endpoint {
   stream?: boolean
   base: string

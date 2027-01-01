@@ -19,6 +19,22 @@ interface Props {
   edit: (data: EditCard) => void
 }
 
+function useService(kind: Kind, enabled: boolean) {
+  const [state, setState] = useState<'ready' | 'missing' | 'failed'>()
+  useEffect(() => {
+    if (!enabled) {
+      setState(undefined)
+      return
+    }
+    let current = true
+    window.remna.settings(kind).then(({ base, model }) => {
+      if (current) setState(base && model ? 'ready' : 'missing')
+    }).catch(() => { if (current) setState('failed') })
+    return () => { current = false }
+  }, [kind, enabled])
+  return enabled ? state : undefined
+}
+
 function FeedbackText({ value }: { value: GradePreview }) {
   return <>
     {value.feedback && <p>{value.feedback}</p>}
@@ -41,9 +57,7 @@ export function Study({ visible, cards, selected, edit }: Props) {
   const [opening, setOpening] = useState(false)
   const [setup, setSetup] = useState<Kind | null>(null)
   const prompt = useRef<HTMLDialogElement>(null)
-  const [speech, setSpeech] = useState<boolean>()
   const [recording, setRecording] = useState(false)
-  const [configured, setConfigured] = useState<boolean>()
   const [response, setResponse] = useState('')
   const [result, setResult] = useState<Grading>()
   const [draft, setDraft] = useState<GradePreview>()
@@ -51,6 +65,9 @@ export function Study({ visible, cards, selected, edit }: Props) {
   const suggested = result?.feedback.suggestedRating
   const settingsOpen = useView(state => state.settingsOpen)
   const backend = useView(state => state.backend)
+  const speech = useService('speech', !settingsOpen && backend === 'ready')
+  const text = useService('text', !settingsOpen && backend === 'ready')
+  const issue = speech === 'failed' || text === 'failed' ? 'failed' : 'missing'
   useEffect(() => {
     if (backend !== 'ready' && preview && !busy) {
       setPreview(undefined)
@@ -63,18 +80,6 @@ export function Study({ visible, cards, selected, edit }: Props) {
   useEffect(() => {
     if (setup) prompt.current?.showModal()
   }, [setup])
-  useEffect(() => {
-    if (settingsOpen || backend !== 'ready') return
-    let current = true
-    const enabled = (kind: Kind) => window.remna.settings(kind).then(value => !!value.base).catch(() => false)
-    void Promise.all([enabled('speech'), enabled('text')]).then(([voice, text]) => {
-      if (current) {
-        setSpeech(voice)
-        setConfigured(text)
-      }
-    })
-    return () => { current = false }
-  }, [settingsOpen, backend])
   const active = useRef<string | null>(null)
   function cancelGrade() {
     if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
@@ -93,7 +98,6 @@ export function Study({ visible, cards, selected, edit }: Props) {
   const index = cards.findIndex(card => card.id === selected)
   const card = cards[index]
   const deck = useView(state => state.library.decks.find(item => item.id === card.deckId))
-  const ready = configured !== undefined && speech !== undefined
 
   function reveal(answer: string) {
     setTurning(true)
@@ -249,16 +253,19 @@ export function Study({ visible, cards, selected, edit }: Props) {
           </div>
           {draft && <div className="preview-text"><FeedbackText value={draft} /></div>}
         </section> : <div className="row">
-          {visible && speech && !settingsOpen ? <VoiceInput disabled={opening || unavailable} setBusy={setRecording}
+          {visible && speech === 'ready' ? <VoiceInput disabled={opening || unavailable} setBusy={setRecording}
             append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
-            : <button disabled={!ready || opening} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
-          <button className="primary" disabled={unavailable || !ready || opening || recording || (configured && (!response.trim() || response.length > 20000))}
-            onClick={() => configured ? void submit() : setSetup('text')}><Sparkles />AI 批改</button>
+            : <button disabled={speech !== 'missing' || opening} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
+          <button className="primary" disabled={!text || text === 'failed' || opening || recording || (text === 'ready' && (!response.trim() || response.length > 20000))}
+            onClick={() => text === 'ready' ? void submit() : setSetup('text')}><Sparkles />AI 批改</button>
         </div>}
       </div>
-      {ready && (!configured || !speech) && <div className="model-hint">
-        <small>{!configured && !speech ? '语音与批改尚未配置' : configured ? '语音输入尚未配置' : 'AI 批改尚未配置'}</small>
-        <button onClick={() => useView.setState({ settingsOpen: configured ? 'speech' : 'text' })}>去设置</button>
+      {(speech === issue || text === issue) && <div className="model-hint">
+        <small role={issue === 'failed' ? 'status' : undefined}>
+          {speech === issue && text === issue ? '语音与批改' : speech === issue ? '语音输入' : 'AI 批改'}
+          {issue === 'failed' ? '设置读取失败' : '尚未配置'}
+        </small>
+        <button onClick={() => useView.setState({ settingsOpen: text === issue ? 'text' : 'speech' })}>去设置</button>
       </div>}
     </>}
     {setup && <dialog ref={prompt} aria-labelledby="setup-title" onCancel={() => setSetup(null)}>

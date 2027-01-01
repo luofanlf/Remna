@@ -12,6 +12,9 @@ from .errors import Failure, check, require
 from .inputs import fields, identifier, new_id, text
 
 UNAVAILABLE = -32010
+CHANNEL_TIMEOUT = -32014
+CHANNEL_CLOSED = -32015
+REQUEST_SECONDS = 10
 LIMIT = 65536
 
 
@@ -38,6 +41,7 @@ class NativeChannel:
         self.socket.setblocking(False)
         self.instance = instance
         self.lock = asyncio.Lock()
+        self.pending = None
 
     async def _exchange(self, request):
         loop = asyncio.get_running_loop()
@@ -58,26 +62,45 @@ class NativeChannel:
 
     async def request(self, kind, op, **params):
         packet = dict(params, kind=kind, op=op, id=new_id(), instanceId=self.instance)
-        async with self.lock:
-            # Cancellation must not leave a stale credential reply on the next request.
-            pending = asyncio.create_task(self._bounded_exchange(packet))
-            try:
-                result = await asyncio.shield(pending)
-            except asyncio.CancelledError:
-                await pending
-                raise
-            if not isinstance(result, dict):
-                raise Failure(UNAVAILABLE, "Credentials unavailable")
-            return result
-
-    async def _bounded_exchange(self, packet):
+        # wait_for can swallow a simultaneous caller cancellation on Python 3.9–3.11.
+        operation = asyncio.create_task(self._serialized(packet))
         try:
-            return await asyncio.wait_for(self._exchange(packet), 10)
-        except (OSError, ValueError, AttributeError, asyncio.TimeoutError):
+            done, _ = await asyncio.wait((operation,), timeout=REQUEST_SECONDS)
+            if not done:
+                raise Failure(CHANNEL_TIMEOUT, "Credential channel timed out")
+            result = operation.result()
+        finally:
+            if not operation.done():
+                operation.cancel()
+        if not isinstance(result, dict):
+            if self.socket.fileno() < 0:
+                raise Failure(CHANNEL_CLOSED, "Credential channel closed")
+            raise Failure(UNAVAILABLE, "Credentials unavailable")
+        return result
+
+    async def _serialized(self, packet):
+        async with self.lock:
+            # A timeout or cancellation only stops the caller. Drain the previous
+            # frame (including partial reads) before sending another request.
+            if self.pending is not None:
+                await asyncio.shield(self.pending)
+            if self.socket.fileno() < 0:
+                return None
+            self.pending = asyncio.create_task(self._round_trip(packet))
+            return await asyncio.shield(self.pending)
+
+    async def _round_trip(self, packet):
+        try:
+            return await self._exchange(packet)
+        except (OSError, ValueError, AttributeError, RecursionError):
             self.socket.close()
             return None
+        finally:
+            self.pending = None
 
     def close(self):
+        if self.pending is not None:
+            self.pending.cancel()
         self.socket.close()
 
 

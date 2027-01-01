@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
+import { settingsReadErrors } from '../shared/ai'
 import { deleteInterviewProject, evidenceRequest, interviewCitation, interviewCommand, interviewEvidence, interviewGet,
   interviewList, interviewProject, interviewReceipt, interviewRelease, interviewSnapshot, interviewSummary,
   saveInterviewProject, type InterviewRelease } from '../shared/interview'
@@ -19,6 +20,14 @@ const format = z.enum(['txt', 'md', 'markdown', 'pdf'])
 const noText = '未提取到文字，请使用文本型 PDF 或粘贴内容'
 
 function description(channel: string, error: unknown) {
+  if (channel === 'settings') {
+    if (error instanceof BackendRpcError) {
+      if (error.code === -32010) return settingsReadErrors.file
+      if (error.code === -32014) return settingsReadErrors.timeout
+      if (error.code === -32015) return settingsReadErrors.disconnected
+    }
+    return settingsReadErrors.unavailable
+  }
   if (error instanceof TaskError) return error.message
   if (error instanceof BackendRpcError) {
     if (error.code === -32004) {
@@ -32,6 +41,8 @@ function description(channel: string, error: unknown) {
     if (error.code === -32011) return '无法连接模型服务'
     if (error.code === -32012) return '服务响应超时'
     if (error.code === -32013) return '操作已取消'
+    if (error.code === -32014) return '本地凭据操作超时，请稍后重新打开设置核对'
+    if (error.code === -32015) return settingsReadErrors.disconnected
     if (channel === 'importDocument' && error.code === -32602) return noText
   }
   if (channel === 'backup') return '备份操作未完成，请检查备份文件及磁盘空间'
