@@ -151,6 +151,8 @@ class Backend:
             self.interviews.detach()
             self.learning.sessions.revoke()
             self.tasks.cancel_all()
+        elif method == "deck.delete":
+            self.interviews.deck_deleted(params["id"])
         return result
 
     async def handle(self, frame):

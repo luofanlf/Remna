@@ -8,7 +8,8 @@ from learning_agent.interview import LIMIT
 from learning_agent.session import Operation
 from .errors import check, require
 from .inputs import fields, integer, new_id, page, size, text, uuid_value
-from .interview_store import topic_text, turns
+from .interview_projects import InterviewProjects, check_question_source
+from .interview_store import INTERVIEW_ROWS, topic_text, turns
 from .interview_runs import InterviewRun
 from .interview_memory import prepare
 
@@ -22,8 +23,8 @@ class Access:
 
 
 COMMANDS = {
-    "create": "workspaceId base model topic deckId", "resume": "workspaceId base model",
-    "import": "base model topic deckId pairs", "resumeImport": "base model",
+    "create": "projectId projectRevision base model topic deckId", "resume": "sourceDeckId base model",
+    "import": "projectId projectRevision base model topic deckId pairs", "resumeImport": "base model",
     "again": "grantId newInterviewId topic deckId", "clearSummaries": "",
     "answer": "turnId text finish", "skip": "turnId", "stop": "", "pause": "", "end": "", "delete": "",
     "edit": "id revision deckId front back", "reject": "id revision", "accept": "batchId items"
@@ -46,13 +47,15 @@ class Interviews:
         self.learning = learning
         self.sessions, self.db = learning.sessions, learning.services.db
         self.store = store
+        self.projects = InterviewProjects(learning)
         self.tasks = tasks
         self.access = None
         tasks.session_directions = self.directions
         learning.actions["interview"] = self.run
 
     def methods(self):
-        return {"interview.list": self.list, "interview.get": self.get, "interview.command": self.command,
+        return {**self.projects.methods(),
+                "interview.list": self.list, "interview.get": self.get, "interview.command": self.command,
                 "interview.evidence": self.evidence, "interview.release": self.release,
                 "interview.citation": lambda p: self.store.citation(p, self.sessions)}
 
@@ -60,9 +63,15 @@ class Interviews:
         fields(p, "sessionId interviewId grantId")
         target = tuple(uuid_value(p[k]) for k in ("sessionId", "interviewId", "grantId"))
         current = self.access
-        if (current and self.learning.workspace is None
-                and target == (current.key, current.interview, current.id)):
+        if current and target == (current.key, current.interview, current.id):
             self.detach()
+
+    def deck_deleted(self, deck):
+        # Moving cards on category deletion must never transfer an active grant.
+        if self.access:
+            row, _ = self.store.load(self.access.interview, self.access.key)
+            if row["source_deck_id"] == deck:
+                self.detach()
 
     def detach(self):
         # Losing the handle is sufficient to pause, including after an unclean exit.
@@ -91,12 +100,13 @@ class Interviews:
         ended = session.head.status == "ended"
         return dict(sessionId=session.head.id, interviewId=row["id"], number=row["number"],
                     topic=topic_text(session, row, state), imported="importSeq" in state,
-                    project=row["project"], createdAt=row["created_at"],
+                    projectId=row["project_id"], project=row["project_name"], createdAt=row["created_at"],
+                    workspaceName=row["workspace_name"], sourceDeckId=row["source_deck_id"],
                     phase="ended" if ended else state["phase"], paused=not ended and not self.authorized(session, row["id"]))
 
     def list(self, p):
         fields(p, optional="limit offset")
-        rows = self.db.execute("SELECT * FROM interviews ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?",
+        rows = self.db.execute(INTERVIEW_ROWS + "ORDER BY i.created_at DESC,i.rowid DESC LIMIT ? OFFSET ?",
                                page(p, 20))
         return [self._summary(row, json.loads(row["state"]), self.sessions.open(row["session_id"])) for row in rows]
 
@@ -137,10 +147,10 @@ class Interviews:
         key = p["sessionId"]
         workspace = self.learning.workspace
         imported = p["action"] in ("import", "resumeImport")
-        if imported:
-            check(workspace is None)
-        else:
+        if "workspaceId" in p:
             check(workspace and workspace.id == uuid_value(p["workspaceId"]))
+        else:
+            check(workspace is None)
         config = await self.learning.services.settings.stored("text")
         check(self.learning.workspace is workspace and not self.access)
         check(config["base"] and config["base"] == p["base"] and config["model"] and config["model"] == p["model"])
@@ -148,7 +158,7 @@ class Interviews:
         if session is None:
             interview = key
             state = dict(phase="next", turns=[], service=label)
-            deck = self.store.deck(p["deckId"])
+            deck = self.store.destination(p["deckId"])
 
             topic = text(p["topic"], 500)
             if imported:
@@ -157,21 +167,28 @@ class Interviews:
             def create(head, source):
                 if imported:
                     state.update(phase="review", frozen=head.revision, importSeq=source.seq)
-                project = "导入问答" if imported else (workspace.cwd.name or "/")
+                project = self.projects.bind(head, p, imported)
                 self.store.create(interview, head, source, project, deck, state)
 
             session = self.sessions.create("interview", config["version"], workspace, key=key,
                 initial=dict(op=op, values=signature, text=topic, effect=create))
         else:
             interview = p["interviewId"]
-            _, state = self.store.load(interview, key)
+            row, state = self.store.load(interview, key)
             check(imported == ("importSeq" in state))
+            if not imported:
+                check(p["sourceDeckId"] == row["source_deck_id"])
+                check(workspace or row["source_deck_id"])
+                if row["source_deck_id"]:
+                    self.store.deck(row["source_deck_id"])
+                if state["phase"] == "next" and not state["turns"]:
+                    check_question_source(self.db, workspace, row["source_deck_id"])
             state["service"] = label
             check(not session.receipt(op.id))
             session.resume(op, config["version"], workspace, share_history=True, signature=signature,
                            effect=lambda head, entry: self.store.save(interview, state))
         self._activate(key, interview, state)
-        return {"revision": session.head.revision, **({"grantId": self.access.id} if imported else {})}
+        return {"revision": session.head.revision, "grantId": self.access.id}
 
     def _activate(self, key, interview, state):
         if self.access:
@@ -184,12 +201,13 @@ class Interviews:
     def _again(self, session, op, signature, p, row, state):
         self.directions(session.head.id, row["id"], uuid_value(p["grantId"]))
         check("importSeq" not in state and not self.store.info(session.head.id)["asking"])
+        check_question_source(self.db, session.head.workspace, row["source_deck_id"])
         new = uuid_value(p["newInterviewId"])
-        deck = self.store.deck(p["deckId"])
+        deck = self.store.destination(p["deckId"])
         initial = dict(phase="next", turns=[], service=state["service"])
 
         def create(head, topic):
-            self.store.create(new, head, topic, row["project"], deck, initial)
+            self.store.create(new, head, topic, row["project_name"], deck, initial)
 
         session.submit(op, signature, text=text(p["topic"], 500), effect=create)
         self._activate(session.head.id, new, initial)
@@ -199,7 +217,7 @@ class Interviews:
         require(isinstance(action, str) and action in COMMANDS)
         creating = action in ("create", "import")
         fields(p, "action sessionId operationId expectedRevision " + COMMANDS[action]
-               + ("" if creating else " interviewId"))
+               + ("" if creating else " interviewId"), "workspaceId" if action in ("create", "resume") else "")
         key = uuid_value(p["sessionId"])
         op = Operation(uuid_value(p["operationId"]), integer(p["expectedRevision"]))
         # Only the digest enters the receipt. Never persist a workspace or grant token.
@@ -242,6 +260,7 @@ class Interviews:
         check(key not in self.tasks.active)
         if action == "again":
             self._again(session, op, signature, p, row, state)
+            return {"revision": receipt.revision, "grantId": self.access.id}
         elif action == "clearSummaries":
             session.submit(op, signature, effect=lambda head, entry: self.store.clear_summaries(key))
         elif action in ("edit", "reject", "accept"):

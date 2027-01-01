@@ -8,6 +8,7 @@ from learning_agent.compaction import covered_all
 from learning_agent.session import Operation, PreparedInput
 from .errors import check, require
 from .inputs import integer, new_id
+from .interview_projects import check_question_source
 from .interview_store import turns
 from .interview_memory import definitions, prepare, question, save_summaries
 
@@ -20,6 +21,7 @@ class InterviewRun:
         self.row, self.state = store.load(self.key, session.head.id)
         self.turns = turns(session, self.state)
         self.action = params["action"]
+        self.tools = store.card_tools(self.row) if self.action != "cards" else ()
         self.output = None
         if self.action == "cards":
             self.output = DraftOutput({k: params[k] for k in ("sessionId", "interviewId", "grantId")})
@@ -37,13 +39,18 @@ class InterviewRun:
         if self.task_run:
             self.task_run.check()
         check(self.grant is self.session.grant and self.grant.workspace is self.learning.workspace)
-        if self.grant.workspace is None:
-            check("importSeq" in self.state and self.session.head.workspace is None and self.action != "next")
-        else:
+        deck = self.row["source_deck_id"]
+        if deck:
+            self.store.deck(deck)
+        if self.grant.workspace:
             check(self.grant.workspace.fingerprint() == self.session.head.workspace)
+        else:
+            check(self.session.head.workspace is None)
+            check(deck or ("importSeq" in self.state and self.action != "next"))
 
     def _question(self):
         check(self.state["phase"] == "next" and len(self.turns) < LIMIT)
+        check_question_source(self.store.db, self.session.head.workspace, self.row["source_deck_id"])
         if "history" in self.params:
             self.plan = self._plan()
             consent = self.params["history"]
@@ -76,7 +83,7 @@ class InterviewRun:
         prompt.payload["direction"] = state.active if state.pending is None else state.pending
         # The request may now have a longer direction than the original preview.
         # Check it before consuming the steering boundary.
-        prompt.preflight(definitions(self.learning, self.session))
+        prompt.preflight(definitions(self.learning, self.session, self.tools))
         self.frozen = state
         self.direction = self.queue.freeze(number, number + 1 if number < LIMIT else None)
 
@@ -90,7 +97,8 @@ class InterviewRun:
         self.covered = len(partial["items"]) if partial else 0
         if partial:
             check(covered_all(partial, self.total[:self.covered]) and self.covered < len(self.total))
-        return review_batches(self.turns, self.covered, self._groups, definitions(self.learning, self.session),
+        tools = definitions(self.learning, self.session, self.tools)
+        return review_batches(self.turns, self.covered, self._groups, tools,
                               imported="importSeq" in self.state)
 
     def _cards(self):
@@ -139,7 +147,7 @@ class InterviewRun:
     def _prepare(self, prompt, op):
         value = PreparedInput(self.session.head.id, op, self.signature, "interview." + self.action, prompt.select,
                               lambda head, row: self._publish(prompt, head, row))
-        return self.learning.prompt(self.op.id, prompt.config(self._authorize, self.session), value)
+        return self.learning.prompt(self.op.id, prompt.config(self._authorize, self.session, self.tools), value)
 
     def _finish(self, phase):
         if self.action != "next" or self.session.grant is not self.grant:

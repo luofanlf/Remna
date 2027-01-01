@@ -125,4 +125,30 @@ MIGRATIONS = (
       report_id TEXT NOT NULL REFERENCES interview_reports(id) ON DELETE CASCADE,
       fingerprint TEXT NOT NULL, data TEXT NOT NULL
     );""",
+    # Directory fingerprints, not folder names, identify legacy workspaces.
+    # Use a deterministic existing UUID so the trial and real migrations match.
+    # Imported transcripts have no workspace. A destination deck never implies
+    # permission to use that deck as a source.
+    """CREATE TABLE interview_projects (
+      id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL,
+      revision INTEGER NOT NULL CHECK(revision > 0),
+      workspace TEXT, workspace_name TEXT, source_deck_id TEXT,
+      CHECK((workspace IS NULL) = (workspace_name IS NULL))
+    );
+    CREATE TABLE interview_session_projects (
+      session_id TEXT PRIMARY KEY NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL REFERENCES interview_projects(id),
+      workspace_name TEXT, source_deck_id TEXT
+    );
+    CREATE INDEX sessions_by_project ON interview_session_projects(project_id);
+    INSERT INTO interview_projects
+      SELECT min(s.id), min(i.project), 1, s.workspace,
+        CASE WHEN s.workspace IS NOT NULL THEN min(i.project) END, NULL
+      FROM learning_sessions s JOIN interviews i ON s.id=i.session_id AND i.number=1
+      GROUP BY s.workspace;
+    INSERT INTO interview_session_projects
+      SELECT i.session_id,p.id,p.workspace_name,NULL FROM interviews i
+      JOIN learning_sessions s ON s.id=i.session_id
+      JOIN interview_projects p ON p.workspace IS s.workspace
+      WHERE i.number=1;""",
 )

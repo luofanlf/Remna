@@ -1,10 +1,11 @@
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect } from '@playwright/test'
+import { configureText, launchInterview } from './interview-app'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 const topic = '导入进度练习'
@@ -110,9 +111,6 @@ function scriptedModel() {
 }
 
 test('项目面试从追问中恢复，按方向换题，复盘后仅发送所选依据，审核入库并翻面回查', async ({}, info) => {
-  const desktop = resolve('apps/desktop')
-  const binary = process.env.REMNA_PACKAGED
-  if (!binary) expect((await readFile(join(desktop, 'out/main/index.js'), 'utf8')).includes('REMNA_BACKGROUND')).toBe(true)
   const temp = await mkdtemp(join(tmpdir(), 'remna-interview-'))
   const profile = join(temp, 'profile')
   const project = join(temp, '示例项目')
@@ -126,33 +124,30 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
     await once(server, 'listening')
     const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/v1'
     for (const fresh of [true, false]) {
-      const app = await electron.launch({
-        executablePath: binary || join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
-        args: [...(binary ? [] : [desktop]), '--user-data-dir=' + profile, '--use-mock-keychain'],
-        env: { ...process.env, REMNA_BACKGROUND: '1' }
-      })
+      const app = await launchInterview(profile)
       try {
         const page = await app.firstWindow()
         await app.evaluate(({ dialog }, directory) => {
           dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] })
         }, project)
         const button = (name: string) => page.getByRole('button', { name, exact: true })
-        const interview = page.getByRole('dialog', { name: 'AI 制卡' })
+        const interview = page.getByRole('main', { name: 'AI 面试' })
+        const projects = page.getByRole('navigation', { name: '面试项目' })
+        const newSession = interview.getByRole('button', { name: '新建会话', exact: true })
         const answer = interview.getByLabel('面试回答')
         if (fresh) {
-          await button('模型设置').click()
-          await page.getByLabel('API 地址').fill(base)
-          await page.getByLabel('模型名称').fill('mock-interview')
-          await page.getByLabel('API Key').fill(key)
-          await button('保存').click()
+          await configureText(page, base, 'mock-interview', key)
           await button('创建第一个分类').click()
           await page.getByLabel('分类名称').fill('项目经历')
           await button('保存').click()
         }
-        await button('AI 制卡').click()
-        await button('项目面试').click()
+        await button('AI 面试').click()
         if (fresh) {
+          await interview.getByLabel('项目名称').fill('工程实践')
           await button('选择文件夹').click()
+          await expect(interview).toContainText('只读目录 · 示例项目')
+          await button('创建项目').click()
+          await newSession.click()
           await interview.getByLabel('面试主题').fill(topic)
           await interview.getByLabel('目标分类').selectOption({ label: '项目经历' })
           await expect(interview).toContainText('mock-interview')
@@ -213,8 +208,10 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
           expect(requests).toHaveLength(3)
           continue
         }
-        await interview.getByRole('button', { name: new RegExp(topic) }).click()
+        await expect(projects).toContainText('工程实践')
+        await projects.getByRole('button', { name: new RegExp(topic) }).click()
         await expect(interview).toContainText(questions[1])
+        await expect(button('确认恢复面试')).toBeDisabled()
         await button('选择文件夹').click()
         await button('确认恢复面试').click()
         await expect(answer).toHaveValue('')
@@ -283,19 +280,42 @@ test('项目面试从追问中恢复，按方向换题，复盘后仅发送所�
         await expect(interview).toContainText('本会话共 2 场面试')
         await interview.getByRole('alert').getByRole('button', { name: '取消' }).click()
         await button('返回面试列表').click()
-        await expect(interview.getByRole('button', { name: /第 2 场 · 事务专项练习/ })).toBeVisible()
+        // A session appears once even after a second interview, and opens its latest round.
+        await expect(projects.getByRole('button', { name: new RegExp(topic) })).toHaveCount(1)
+        await expect(projects).not.toContainText('事务专项练习')
         await interview.getByRole('button', { name: new RegExp(topic) }).click()
-        await expect(interview).toContainText('第 1 场')
+        await expect(interview).toContainText('仅第二场可见的原答')
+        await interview.getByLabel('切换场次').selectOption({ label: '第 1 场 · ' + topic })
+        await expect(interview).toContainText(summary)
         await expect(interview).not.toContainText('仅第二场可见的原答')
         await button('返回面试列表').click()
+        await button('项目设置').click()
+        await expect(button('删除项目')).toHaveCount(0)
+        await interview.getByLabel('关联卡片分类').selectOption({ label: '项目经历' })
+        await button('保存关联').click()
+        await expect(interview).toContainText('示例项目 · 只读')
+        await expect(interview).toContainText('项目经历 · 1 张')
+        await newSession.click()
         await button('选择文件夹').click()
         await interview.getByLabel('面试主题').fill('新会话')
         await button('确认开始面试').click()
         await expect(interview).toContainText('未找到更多依据')
+        expect(requests[9].tools?.map(tool => tool.function.name).sort()).toEqual([
+          'find', 'grep', 'ls', 'read', 'search_cards'
+        ])
         expect(sent(10)).not.toContain('仅第二场可见的原答')
         expect(sent(10)).not.toContain(answers[1])
         expect(JSON.parse(requests[9].messages.at(-1)!.content)).not.toHaveProperty('previousTopics')
-        await button('关闭').click()
+        await expect(projects).toContainText(topic)
+        await expect(projects).toContainText('新会话')
+        const sessions = await page.evaluate(() => window.remna.interviews(0))
+        expect(new Set(sessions.map(row => row.projectId)).size).toBe(1)
+        expect(sessions.filter(row => row.topic === '新会话')).toEqual([
+          expect.objectContaining({ sourceDeckId: expect.any(String), workspaceName: '示例项目' })
+        ])
+        expect(sessions.filter(row => row.topic !== '新会话').map(row => row.sourceDeckId)).toEqual([null, null])
+        await button('闪卡').click()
+        await expect(projects).toHaveCount(0)
         // Source links must use the original, local evidence even if the project later changes.
         await writeFile(join(project, 'progress.py'), 'changed_after_review()')
         await button('全部卡片 1').click()

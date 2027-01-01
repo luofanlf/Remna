@@ -28,13 +28,13 @@ export function useInterview(releaseWorkspace: () => Promise<void>) {
   const sequence = useRef(0)
   const locked = useRef(false)
   const current = useRef<InterviewQuery | undefined>(undefined)
-  const imported = useRef<InterviewRelease | undefined>(undefined)
+  const grant = useRef<InterviewRelease | undefined>(undefined)
 
   async function release() {
-    const target = imported.current
+    const target = grant.current
     if (target) {
       await window.remna.releaseInterview(target)
-      if (target === imported.current) imported.current = undefined
+      if (target === grant.current) grant.current = undefined
     }
     await releaseWorkspace()
   }
@@ -52,8 +52,8 @@ export function useInterview(releaseWorkspace: () => Promise<void>) {
     }
     return () => {
       ++sequence.current
-      if (imported.current) void window.remna.releaseInterview(imported.current).catch(() => {})
-      imported.current = undefined
+      if (grant.current) void window.remna.releaseInterview(grant.current).catch(() => {})
+      grant.current = undefined
       if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
       active.current = null
       locked.current = false
@@ -99,13 +99,14 @@ export function useInterview(releaseWorkspace: () => Promise<void>) {
           if (!valid()) return
         }
         const operation = { sessionId, expectedRevision: session?.revision ?? 0, operationId: crypto.randomUUID() }
-        const receipt = await window.remna.interviewCommand(command.action === 'import'
+        const receipt = await window.remna.interviewCommand(command.action === 'import' || command.action === 'create'
           ? { ...operation, ...command, expectedRevision: 0 }
-          : command.action === 'create' ? { ...operation, ...command } : { ...operation, interviewId, ...command })
+          : { ...operation, interviewId, ...command })
         if (receipt.grantId) {
-          const target = { sessionId, interviewId, grantId: receipt.grantId }
+          const target = { sessionId, interviewId: command.action === 'again' ? command.newInterviewId : interviewId,
+            grantId: receipt.grantId }
           if (!valid()) return void window.remna.releaseInterview(target).catch(() => {})
-          imported.current = target
+          grant.current = target
         }
         if (command.action === 'accept') await refresh().catch(() => {
           if (valid()) setError('已入库，请重新打开卡库以刷新列表')
@@ -140,7 +141,7 @@ export function useInterview(releaseWorkspace: () => Promise<void>) {
         const action = request ?? { action: 'next' } as const
         setPending(action.action)
         const result = await window.remna.runTask({
-          ...action, method: 'interview', taskId, sessionId, interviewId, version: 1,
+          ...action, method: 'interview', taskId, sessionId, interviewId: snapshot.interviewId, version: 1,
           expectedRevision: snapshot.revision, grantId: snapshot.grantId
         }, update => {
           if (!valid() || update.taskId !== active.current || update.method !== 'interview') return
@@ -151,7 +152,7 @@ export function useInterview(releaseWorkspace: () => Promise<void>) {
           if (update.type === 'progress') setProgress({ completed: update.completed, total: update.total })
         })
         if (!valid()) return
-        await read({ sessionId, interviewId })
+        await read({ sessionId, interviewId: snapshot.interviewId })
         if (!valid()) return
         if (result.type !== 'completed') setCardsTaskId(undefined)
         if (result.type === 'failed') setError(result.message)
@@ -163,7 +164,7 @@ export function useInterview(releaseWorkspace: () => Promise<void>) {
     } catch (err) {
       if (!valid()) return
       setCardsTaskId(undefined)
-      setError(command?.action === 'resume'
+      setError(command?.action === 'resume' && command.workspaceId
         ? '恢复失败，请重新选择原来的项目文件夹，并核对模型设置。'
         : failure(err))
       try {
@@ -210,12 +211,12 @@ export function useInterview(releaseWorkspace: () => Promise<void>) {
     }
   }
 
-  async function leave() {
+  async function leave(keepSelection = false) {
     if (locked.current) return
     const token = ++sequence.current
     locked.current = true
     try {
-      await release()
+      if (!keepSelection || grant.current) await release()
     } catch {
       if (sequence.current === token) setError('解除关联失败，请关闭窗口后重试。')
       return

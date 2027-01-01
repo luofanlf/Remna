@@ -13,6 +13,7 @@ import { change, navigate, useView } from './store'
 const ratings = ['重来', '困难', '良好', '简单']
 
 interface Props {
+  visible: boolean
   cards: CardSummary[]
   selected: string
   edit: (data: EditCard) => void
@@ -27,7 +28,7 @@ function FeedbackText({ value }: { value: GradePreview }) {
   </>
 }
 
-export function Study({ cards, selected, edit }: Props) {
+export function Study({ visible, cards, selected, edit }: Props) {
   const practice = useView(state => state.practice)
   const today = useView(state => state.today) && !practice
   const browsing = !today && !practice
@@ -82,8 +83,8 @@ export function Study({ cards, selected, edit }: Props) {
     setGrading(false)
   }
   useEffect(() => {
-    if (backend !== 'ready' && active.current) cancelGrade()
-  }, [backend])
+    if ((!visible || backend !== 'ready') && active.current) cancelGrade()
+  }, [backend, visible])
   useEffect(() => () => {
     if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
     active.current = null
@@ -226,7 +227,7 @@ export function Study({ cards, selected, edit }: Props) {
         <p className="reference-answer">{back}</p>
         {citation && <details><summary className="quiet">原文出处 · {citation.title} · {citation.location}</summary>
           <p>{citation.quote}</p></details>}
-        {!citation && <CardInterviewSource card={card} />}
+        {visible && !citation && <CardInterviewSource card={card} />}
         {response.trim() && <div className="feedback">
           <small>你的回答</small><p>{result?.response ?? response}</p>
         </div>}
@@ -248,7 +249,7 @@ export function Study({ cards, selected, edit }: Props) {
           </div>
           {draft && <div className="preview-text"><FeedbackText value={draft} /></div>}
         </section> : <div className="row">
-          {speech && !settingsOpen ? <VoiceInput disabled={opening || unavailable} setBusy={setRecording}
+          {visible && speech && !settingsOpen ? <VoiceInput disabled={opening || unavailable} setBusy={setRecording}
             append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
             : <button disabled={!ready || opening} onClick={() => setSetup('speech')}><Mic />语音输入</button>}
           <button className="primary" disabled={unavailable || !ready || opening || recording || (configured && (!response.trim() || response.length > 20000))}

@@ -25,6 +25,8 @@ test('桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回值
   const { documentId } = baseline.generate
   const endpoint = { base: 'https://example.invalid/v1', model: 'test' }
   const channels = { ...baseline.channels, interviews: 'interview:list', interview: 'interview:get',
+    interviewProjects: 'interview:projects', saveInterviewProject: 'interview:saveProject',
+    deleteInterviewProject: 'interview:deleteProject',
     releaseInterview: 'interview:release',
     followUp: 'agent:followUp', followUpStatus: 'agent:followUpStatus', checkDrafts: 'draft:check',
     interviewCommand: 'interview:command', interviewEvidence: 'interview:evidence', interviewSource: 'interview:citation', selectWorkspace: 'workspace:select',
@@ -33,6 +35,8 @@ test('桌面只暴露约定入口，逐项核对 IPC 渠道、参数和返回值
   const interview = { sessionId: grade.taskId, interviewId: generate.taskId }
   type Channel = keyof typeof channels
   const calls: { [K in Channel]: Parameters<Client[K]> } = {
+    interviewProjects: [], saveInterviewProject: [{ name: 'Remna', sourceDeckId: card.id }],
+    deleteInterviewProject: [{ id: card.id, expectedRevision: 1 }],
     interviews: [0], interview: [interview], releaseInterview: [{ ...interview, grantId: grade.taskId }],
     interviewCommand: [{ action: 'pause', ...interview, operationId: generate.taskId, expectedRevision: 2 }],
     interviewEvidence: [{ ...interview, evidenceId: 'e1' }], interviewSource: [card],

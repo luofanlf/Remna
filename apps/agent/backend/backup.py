@@ -49,6 +49,7 @@ def replace(db, data):
     # These tables deliberately have no Remna/1 representation. Clear them
     # in the same transaction as the replacement, including failed restores.
     db.execute("DELETE FROM learning_sessions")
+    db.execute("DELETE FROM interview_projects")
     for table in reversed(TABLES):
         db.execute(f"DELETE FROM {table}")
     for table in TABLES:

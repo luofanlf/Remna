@@ -63,7 +63,9 @@ class InterviewCase(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.close)
         self.deck = (await self.call("deck.create", name="项目"))["id"]
         self.ws = await self.select()
-        self.create = dict(action="create", sessionId=self.key, operationId=new_id(), expectedRevision=0,
+        project = await self.call("interview.saveProject", name="example", workspaceId=self.ws, sourceDeckId=None)
+        self.binding = dict(projectId=project["id"], projectRevision=project["revision"])
+        self.create = dict(action="create", **self.binding, sessionId=self.key, operationId=new_id(), expectedRevision=0,
                            workspaceId=self.ws, base=self.native.base, model="text", topic="可靠性", deckId=self.deck)
         await self.call("interview.command", **self.create)
 
@@ -142,13 +144,14 @@ class InterviewCase(unittest.IsolatedAsyncioTestCase):
                    grantId=s["grantId"], expectedRevision=s["revision"], topic=topic, deckId=self.deck,
                    operationId=new_id())
         receipt = await self.call("interview.command", **cmd)
-        self.assertEqual(receipt, await self.call("interview.command", **cmd))
+        self.assertEqual({"revision": receipt["revision"]}, await self.call("interview.command", **cmd))
         self.interview = cmd["newInterviewId"]
+        self.assertEqual(receipt["grantId"], (await self.get())["grantId"])
         return await self.get()
 
     async def resume(self, interview):
         self.interview = interview
-        await self.command("resume", workspaceId=await self.select(), base=self.native.base, model="text")
+        await self.command("resume", sourceDeckId=None, workspaceId=await self.select(), base=self.native.base, model="text")
 
 
 class InterviewTest(InterviewCase):
@@ -224,8 +227,8 @@ class InterviewTest(InterviewCase):
         other.mkdir(parents=True)
         for path, base in [(other, self.native.base), (self.project, "wrong")]:
             with self.assertRaises(Failure):
-                await self.command("resume", workspaceId=await self.select(path), base=base, model="text")
-        grant = dict(action="resume", sessionId=self.key, interviewId=self.interview, operationId=new_id(), expectedRevision=old["revision"],
+                await self.command("resume", sourceDeckId=None, workspaceId=await self.select(path), base=base, model="text")
+        grant = dict(action="resume", sourceDeckId=None, sessionId=self.key, interviewId=self.interview, operationId=new_id(), expectedRevision=old["revision"],
                      workspaceId=await self.select(), base=self.native.base, model="text")
         await self.call("interview.command", **grant)
         await self.command("pause")
@@ -296,7 +299,7 @@ class InterviewTest(InterviewCase):
         self.assertEqual((await self.call("task.status", taskId=key))["type"], "cancelled")
         self.assertEqual((await self.get())["turns"], [])
         await asyncio.gather(*self.app.tasks.workers, return_exceptions=True)
-        await self.command("resume", workspaceId=await self.select(), base=self.native.base, model="text")
+        await self.command("resume", sourceDeckId=None, workspaceId=await self.select(), base=self.native.base, model="text")
         s = await self.run_job("next", dict(action="finish", reason="没有依据"))
         self.assertEqual(s["phase"], "review")
         with self.assertRaises(Failure):
@@ -503,8 +506,10 @@ class InterviewTest(InterviewCase):
         with patch("backend.backup.write", side_effect=OSError), self.assertRaises(OSError):
             await self.call("backup.restore", confirm=True)
         self.assertEqual((await self.get())["batch"]["drafts"][0]["status"], "accepted")
+        self.assertEqual((await self.call("interview.projects"))[0]["sessionCount"], 1)
         self.assertEqual(await self.call("backup.restore", confirm=True), 2)
         self.assertFalse(await self.call("interview.list"))
+        self.assertFalse(await self.call("interview.projects"))
         self.assertIsNone(self.app.learning.workspace)
         self.assertFalse(self.db.execute("PRAGMA foreign_key_check").fetchall())
 

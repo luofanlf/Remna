@@ -1,8 +1,6 @@
-dialog.wide.project-dialog { width: min(620px, 92vw); }
 .project { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
 .project fieldset, .project .grid { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .project h3 { font-size: 15px; font-weight: 550; }
-.project h2.project-question { line-height: 1.65; white-space: pre-wrap; font-size: 18px; }
 .project p { white-space: pre-wrap; }
 .project summary { font-size: 13px; cursor: pointer; color: var(--accent); }
 .project footer { flex-wrap: wrap; align-items: center; }
@@ -17,12 +15,8 @@ dialog.wide.project-dialog { width: min(620px, 92vw); }
   .project [role=status] svg { animation: project-busy 1s linear infinite; }
 }
 @keyframes project-busy { to { transform: rotate(360deg); } }
-.project-history, .project-actions { border-top: 1px solid var(--line); padding-top: 12px; }
+.project-actions { border-top: 1px solid var(--line); padding-top: 12px; }
 .project-actions button { color: var(--muted); font-size: 12px; }
-.project-history h3 { display: flex; gap: 7px; align-items: center; margin-bottom: 8px; }
-.project-history section { margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
-.project-history section > button { width: 100%; text-align: left; justify-content: flex-start; }
-.project-history section > button svg { color: var(--muted); }
 .project-context { max-height: 22vh; overflow: auto; display: grid; gap: 6px; }
 .project .project-actions { flex-wrap: wrap; }
 .project-note { background: var(--canvas); border-radius: 8px; padding: 10px 13px; font-size: 13px; }
@@ -44,4 +38,166 @@ dialog.wide.project-dialog { width: min(620px, 92vw); }
 .project-footer {
   position: sticky; bottom: 0; padding: 12px 0;
   justify-content: space-between; background: var(--paper); border-top: 1px solid var(--line);
+}
+
+.interviews { background: var(--paper); }
+.interviews header { min-height: 61px; }
+.interviews .project-crumb { min-width: 0; max-width: 40%; padding-inline: 5px; }
+.interviews .content { padding-top: 24px; }
+.interview-sheet { max-width: 740px; margin-inline: auto; }
+.interview-sheet > * { min-width: 0; }
+.interview-sheet .primary {
+  background: light-dark(#385fb9, #acc5ff);
+  color: light-dark(white, #152c57);
+}
+.interview-sheet .primary:enabled:hover { background: light-dark(#294ea6, #bed1ff); }
+.interview-sheet .text-accent { color: var(--accent); }
+.interview-sheet .row > :is(button, small, h2, h3) { min-width: 0; }
+.interview-sheet .project-note { background: var(--rail); }
+.interview-sheet input[type=checkbox] { accent-color: var(--accent); }
+.interview-sheet .project-point {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.interview-sheet .project-point:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.project-tree { min-height: 0; }
+.project-tree .section-label { margin-top: 0; }
+.project-branch { display: flex; align-items: center; border-radius: 8px; }
+.project-branch[data-active=true], .session-tree button[aria-pressed=true] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+.project-branch button {
+  color: var(--muted);
+  width: 24px;
+  flex: none;
+  font-size: 12px;
+  margin: 0;
+  justify-content: center;
+  padding: 6px 2px;
+}
+.project-branch .project-name {
+  font-size: 13px;
+  color: inherit;
+  flex: 1;
+  gap: 7px;
+  min-width: 0;
+  justify-content: flex-start;
+  font-weight: 550;
+}
+.session-tree {
+  border-left: 1px solid var(--line);
+  padding-left: 6px;
+  margin: 2px 0 8px 18px;
+}
+.session-tree button { padding: 6px 8px; gap: 7px; margin-bottom: 1px; }
+.session-tree button svg { width: 14px; height: 14px; color: var(--muted); }
+.session-tree button[aria-pressed=true] svg { color: var(--accent); }
+.live-dot { margin-left: auto; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.project-title, .project-sources > div, .source-heading, .interview-scope, .interview-scope span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.project-title { margin: 6px 0 14px; gap: 14px; }
+.project-title > span, .interviewer {
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.source-heading svg, .project-sources > div > svg, .interview-scope svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+.project-sources { border: 1px solid var(--line); border-radius: 12px; }
+.project-sources:empty { display: none; }
+.project-sources > div { padding: 12px 16px; gap: 14px; font-size: 13px; }
+.project-sources > div + div { border-top: 1px solid var(--line); }
+.project-sources button { color: var(--accent); flex-shrink: 0; }
+.session-list button {
+  text-align: left;
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding-block: 13px;
+  border-radius: 0;
+  gap: 16px;
+}
+.session-list svg, .session-list small { color: var(--muted); flex: none; }
+.session-list strong { font-size: 14px; font-weight: 550; }
+.session-status { color: var(--accent); font-size: 12px; flex: none; }
+.interview-stages {
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.interview-stages .toolbar { flex: none; }
+.interview-stages button {
+  margin-bottom: -1px;
+  border-radius: 0;
+  padding: 8px 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.interview-stages button[aria-pressed=true] { color: var(--accent); border-color: currentColor; font-weight: 550; }
+.interview-stages select {
+  width: auto;
+  min-width: 0;
+  max-width: 45%;
+  margin-bottom: 3px;
+  font-size: 12px;
+  padding-block: 5px;
+  text-overflow: ellipsis;
+}
+.interview-scope { flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.interview-scope span { border: 1px solid var(--line); padding: 4px 10px; border-radius: 7px; gap: 7px; }
+.interview-scope svg { width: 14px; height: 14px; }
+.interview-thread { display: grid; gap: 22px; }
+.interview-message { display: flex; align-items: flex-start; gap: 12px; }
+.interview-message .toolbar { gap: 11px; }
+.interview-message strong { font-size: 13px; font-weight: 550; flex: none; }
+.interviewer { width: 29px; height: 29px; border-radius: 9px; }
+.interview-message p { line-height: 1.75; font-size: 15px; margin-top: 5px; }
+.interview-bubble {
+  margin: 14px 0 0 auto;
+  max-width: 82%;
+  width: fit-content;
+  padding: 10px 15px;
+  border-radius: 13px 13px 3px 13px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--paper));
+}
+.interview-answer {
+  border-radius: 13px;
+  box-shadow: 0 2px 8px #00000008;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+}
+.interview-answer:focus-within { border-color: var(--accent); }
+.interview-answer textarea { resize: vertical; background: transparent; padding-inline: 4px; border: 0; outline: none; }
+.interview-answer .toolbar { flex-wrap: wrap; }
+.interviews .interview-sheet .project-actions { justify-content: flex-start; }
+.interview-sheet .project-actions button:first-child { margin-right: auto; }
+@media (max-width: 800px) {
+  .session-list button { gap: 8px; }
+  .session-list button > small { display: none; }
+  .interview-stages button { padding-inline: 7px; gap: 5px; }
+  .interview-stages select { max-width: 40%; }
+  .interview-sheet .setup-note { flex-wrap: wrap; }
+  .project-sources > div { padding-inline: 10px; gap: 8px; }
+  .interview-sheet .project-actions { gap: 2px; }
+  .interview-sheet .project-actions button { padding-inline: 6px; }
+  .interview-stages { flex-wrap: wrap; }
 }

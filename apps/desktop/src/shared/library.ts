@@ -1,5 +1,5 @@
-import type { Evidence, EvidenceRequest, Interview, InterviewCommand, InterviewQuery, InterviewReceipt,
-  InterviewRelease, InterviewSource, InterviewSummary } from './interview'
+import type { DeleteInterviewProject, Evidence, EvidenceRequest, Interview, InterviewCommand, InterviewProject,
+  InterviewQuery, InterviewReceipt, InterviewRelease, InterviewSource, InterviewSummary, SaveInterviewProject } from './interview'
 import type { SteeringCommand, SteeringState, SteeringTarget, Task, TaskResult, TaskUpdate } from './tasks'
 import type { DuplicateCheck, DuplicateResult, FollowUpCommand, FollowUpQuery, FollowUpReceipt } from './follow-up'
 import type { Source, Batch, Citation, DocumentFormat, DocumentImport } from './document'
@@ -73,6 +73,9 @@ declare global {
       onBackendState: (listener: (state: BackendState) => void) => () => void
       practiceQueue: (deckId: string | null) => Promise<string[]>
       importDocument: (title: string, data: Uint8Array, format: DocumentFormat, expectedId?: string) => Promise<DocumentImport>
+      interviewProjects: () => Promise<InterviewProject[]>
+      saveInterviewProject: (project: SaveInterviewProject) => Promise<InterviewProject>
+      deleteInterviewProject: (project: DeleteInterviewProject) => Promise<void>
       interviews: (offset: number) => Promise<InterviewSummary[]>
       interview: (query: InterviewQuery) => Promise<Interview>
       interviewCommand: (command: InterviewCommand) => Promise<InterviewReceipt>

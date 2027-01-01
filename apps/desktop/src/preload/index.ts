@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('remna', {
   practiceQueue: deckId => ipcRenderer.invoke('practiceQueue', deckId),
   importDocument: (title, bytes, format, expectedId) =>
     ipcRenderer.invoke('importDocument', title, bytes, format, expectedId),
+  interviewProjects: () => ipcRenderer.invoke('interview:projects'),
+  saveInterviewProject: project => ipcRenderer.invoke('interview:saveProject', project),
+  deleteInterviewProject: project => ipcRenderer.invoke('interview:deleteProject', project),
   interviews: offset => ipcRenderer.invoke('interview:list', offset),
   interview: query => ipcRenderer.invoke('interview:get', query),
   interviewCommand: command => ipcRenderer.invoke('interview:command', command),

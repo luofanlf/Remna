@@ -146,6 +146,32 @@ class StorageTest(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT status FROM interview_drafts WHERE id='two'").fetchone()[0], "pending")
                 self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
 
+    def test_v9_projects_group_by_directory_identity_and_never_grant_the_destination(self):
+        path = self.root / "remna.sqlite"
+        with closing(sqlite3.connect(path)) as db:
+            migrate(db, 0, 9)
+            for key, workspace in (("a", "one"), ("b", "two"), ("c", "one"), ("d", None)):
+                db.execute("INSERT INTO learning_sessions VALUES (?,'interview','old',?,2,'paused')",
+                           (key, workspace))
+                for number in range(1, 3 if key == "a" else 2):
+                    iid = key + str(number)
+                    db.execute("""INSERT INTO session_messages VALUES
+                        (?,?,?,1,'run','call',1,'user','{}')""", (key, number, iid))
+                    db.execute("""INSERT INTO interviews VALUES (?,?,?,?,1,?,'target','{"phase":"reported"}')""",
+                               (iid, key, number, number, "example" if workspace else "导入问答"))
+            db.commit()
+        (self.root / "backend-v2.ready").write_bytes(b"2\n")
+        for _ in range(2):
+            with closing(Store(self.root).db) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM interview_projects").fetchone()[0], 3)
+                self.assertEqual([tuple(row) for row in db.execute(
+                    "SELECT * FROM interview_session_projects ORDER BY session_id")],
+                    [("a", "a", "example", None), ("b", "b", "example", None),
+                     ("c", "a", "example", None), ("d", "d", None, None)])
+                self.assertEqual(db.execute("SELECT count(*) FROM interviews").fetchone()[0], 5)
+                self.assertFalse(db.execute("SELECT 1 FROM interview_projects WHERE source_deck_id IS NOT NULL").fetchone())
+        self.assertTrue((self.root / "before-v9.sqlite").is_file())
+
     def test_handoff_all_tables_and_lost_database(self):
         path = self.root / "remna.sqlite"
         data = json.loads((FIXTURES / "remna-1.json").read_text())
