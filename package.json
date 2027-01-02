@@ -4,6 +4,7 @@
   "packageManager": "pnpm@10.11.1",
   "scripts": {
     "dev": "pnpm --filter remna dev",
+    "dev:preview": "pnpm --filter remna run dev:preview",
     "dmg": "pnpm --filter remna run dmg",
     "build": "pnpm --filter remna build",
     "typecheck": "tsc --noEmit",
@@ -13,6 +14,8 @@
     "test:live:clear": "sh tests/live/setup.sh clear",
     "test:backend": "python3 -B -m unittest discover -s apps/agent && python3 -I -B -S -m unittest discover -s tests/live",
     "test:migration": "pnpm test:backend && pnpm --filter remna test src/main/sidecar src/preload",
+    "e2e:focus": "sh tests/focus.sh",
+    "check:release": "pnpm typecheck && pnpm test:backend && pnpm test && pnpm e2e",
     "e2e": "pnpm build && REMNA_BACKGROUND=1 playwright test",
     "e2e:visible": "pnpm build && REMNA_BACKGROUND=0 playwright test"
   },

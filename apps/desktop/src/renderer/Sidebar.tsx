@@ -13,7 +13,10 @@ export function Sidebar({ interview = false, disabled, switchSpace, children }: 
   const collapsed = useView(state => state.collapsed)
   if (collapsed) return null
   return <aside>
-    <div className="rail-top"><ToggleSidebar inSidebar /></div>
+    <div className="rail-top">
+      {location.hash === '#preview' && <small>预览</small>}
+      <ToggleSidebar inSidebar />
+    </div>
     <div className="brand" role="img" aria-label="Remna"><span>Remna</span></div>
     <div className="switch space-switch" role="group" aria-label="切换学习空间">
       <button aria-pressed={!interview} onClick={interview ? switchSpace : undefined} disabled={interview && disabled}>闪卡</button>

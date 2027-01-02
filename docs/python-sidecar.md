@@ -4,7 +4,7 @@
 
 ## 启动与协议
 
-1. Electron 申请应用单实例锁。开发版使用隔离解释器，安装版从 `Contents/Resources/remna-agent/remna-agent` 启动。参数为 `--backend-v2 --data-dir <userData绝对路径> --credentials-fd 3`。仅离线协议测试可省略凭据通道。
+1. Electron 选定资料库后申请单实例锁。开发版使用隔离解释器，安装版从 `Contents/Resources/remna-agent/remna-agent` 启动。参数为 `--backend-v2 --data-dir <userData绝对路径> --credentials-fd 3`。仅离线协议测试可省略凭据通道。Remna Preview 会在这些参数前加 `--preview`，只允许开发态使用独立的 `Remna Preview` 目录，首次建库时填入示例。安装版拒绝该参数。
 2. Python 独占用户目录。[服务入口](../apps/agent/backend/server.py) 收到 `initialize` 和 `{"version":2}` 后执行[数据交接与核验](architecture.md)。成功返回 `status=ready`、`version`、`instanceId`、`methods` 和 `maxFrame`。启动限时 120 秒，完成后才加载窗口。失败停止启动并给出脱敏提示。
 3. stdin/stdout 使用 JSON-RPC 2.0，UTF-8 每行一个对象，帧上限 4 MiB。请求用非空字符串 ID 配对，握手后参数必须携带当前实例编号。只有 `task.event` 是单向业务通知。协议与实例不匹配时拒绝，标准输出不写日志。
 4. 正常退出发送 `shutdown` 并关闭管道。意外退出最多重启一次，旧预览、未完成请求和授权失效。保留正在编辑的回答，通过 `study.receipt` 和 `draft.receipt` 核对已提交内容。断线不自动重复写入或付费请求。再次失联需重新启动应用。

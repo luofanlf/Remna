@@ -53,26 +53,34 @@ pnpm build
 
 开发时默认用 `/usr/bin/python3`，需要 Python 3.9 或以上，可用 `REMNA_PYTHON` 指定绝对路径。开发模式将[PDF 依赖](apps/agent/requirements-pdf.txt)安装在项目下，按需加载。安装包自带解释器与依赖。
 
-**首次启动前请退出旧版。** 开发版与安装版默认共用 `~/Library/Application Support/Remna`。新版首次打开已有库会锁定目录，检查可用空间并保存 `before-vN.sqlite`，在临时副本试迁移，核对后再使用原库。空间预检要求至少有数据库逻辑大小三倍的空闲容量。保留原库及配套 WAL、备份和 `backend-v2.ready`。若提示校验失败，请停止使用该目录，保全文件后检查版本与完整性。不会自动覆盖现有进度。
+### 日常体验用 Remna Preview
+
+首次准备依赖后，在仓库根目录运行 `pnpm dev:preview`。可以让正式版保持打开。
 
 ```sh
 pnpm install --frozen-lockfile
 python3 -m pip install --target apps/agent/dist/pdf -r apps/agent/requirements-pdf.txt
-pnpm dev
+pnpm dev:preview
 ```
 
-退出开发窗口后可在仓库根目录执行下列检查。下列测试只用模拟服务和临时数据，不读取真实模型凭据。端到端测试需要可用的 macOS 图形会话。
+窗口标题为 Remna Preview，侧栏顶部标有「预览」。第一次打开会创建「设计拾遗」和「代码札记」两组共 6 张示例卡。进度、模型设置、翻页提示保存在独立目录 `~/Library/Application Support/Remna Preview`。重启会保留你的修改，删除的示例不会补回。不会复制正式版的资料和密钥。AI 服务需单独配置，真实请求可能计费。
+
+预览窗口直接加载本机开发服务，固定使用 `127.0.0.1:5187`。修改样式和多数 React 组件后会热更新。变更组件结构可能重置输入，改 Electron 主进程、preload 或 Python 时先保存内容，再退出预览并重新运行命令。无需打包或重装。
+
+**普通开发模式**　`pnpm dev` 和安装版默认共用 `~/Library/Application Support/Remna`，切换前请先退出另一方。新版首次打开已有库会锁定目录，检查可用空间并保存 `before-vN.sqlite`，在临时副本试迁移，核对后再使用原库。空间预检要求至少有数据库逻辑大小三倍的空闲容量。保留原库及配套 WAL、备份和 `backend-v2.ready`。若提示校验失败，请停止使用该目录，保全文件后检查版本与完整性。
+
+### 按影响范围验证
+
+按[验证分级](AGENTS.md#预览与验证分级)选择[相关用例](docs/qa-acceptance.md#日常自检)。同一功能连续调整后统一自检。下列命令按需选用。端到端测试需要 macOS 图形会话，默认使用临时资料库、模拟服务和隐藏窗口。
 
 ```sh
-pnpm typecheck
-python3 -B -m unittest discover -s apps/agent
-pnpm test
-pnpm test:migration
-pnpm build
-pnpm e2e
+pnpm e2e:focus tests/page-turn.spec.ts  # 只验翻页
+pnpm e2e:focus tests/preview.spec.ts    # 预览隔离与重启
+pnpm e2e                                # 全量后台窗口回归
+pnpm check:release                      # 发布前完整检查，不生成 DMG
 ```
 
-`pnpm test:migration` 运行 Python 全部测试及客户端进程、协议和 preload 回归，使用[冻结的兼容样例](tests/fixtures/m7/remna-1.json)。`pnpm test` 覆盖桌面单测。根目录的 `pnpm e2e` 会重新构建，和 `pnpm exec playwright test` 一样默认在隐藏的 Electron 窗口回归。需要观察窗口时可手动执行 `pnpm e2e:visible`。后台回归可验证交互与截图，真实激活、系统授权和原生弹窗需单独验收。自动化遵守[后台 QA 约定](AGENTS.md)。
+`pnpm check:release` 已包含类型检查、Python 后端、桌面单测和 `pnpm e2e`。后者会构建一次。单独验证迁移可用 `pnpm test:migration`，覆盖后端、客户端进程、协议和 preload，使用[冻结的兼容样例](tests/fixtures/m7/remna-1.json)。真实激活、系统授权和原生弹窗需单独验收。可见窗口测试 `pnpm e2e:visible` 遵守[后台 QA 约定](AGENTS.md#后台开发与-qa)。
 
 以下命令额外验证打包的 Python 子进程，可在 Apple Silicon Mac 上运行。
 
@@ -112,7 +120,7 @@ REMNA_PACKAGED=/Applications/Remna.app/Contents/MacOS/Remna pnpm exec playwright
 
 默认进入「今日复习」，有待复习卡片时直接显示第一张。空库可用侧栏顶部的「AI 制卡」导入笔记，或点击「创建第一个分类」，再点「新建卡片」填写正面和背面。点击列表中的问题开始浏览。点右上角「更多操作」可编辑或新建卡片。选中分类后，可以通过列表顶部的铅笔或卡片页的「更多操作」重命名或删除分类。删除非空分类需要先指定接收分类。
 
-数据库默认位于 macOS 用户应用支持目录中的 Remna/remna.sqlite。开发和本机打包版本使用同一资料库，端到端测试使用临时目录。
+数据库默认位于 macOS 用户应用支持目录中的 Remna/remna.sqlite。Remna Preview 使用独立资料库，端到端测试使用临时目录。
 
 点击活页纸右下角的折角，或向左上方拖动它来翻面。用 Tab 选中折角后，按回车或空格也能翻页。第一次手动翻面成功后，木刻小手会收起，换卡或重启应用后只留折角。AI 批改自动翻面会保留这次引导。开启系统的「减少动态效果」后直接显示背面。
 

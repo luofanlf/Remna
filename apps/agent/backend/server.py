@@ -46,10 +46,11 @@ def response(request_id, **fields):
 
 
 class Backend:
-    def __init__(self, root, credentials_fd=None, notify=None):
+    def __init__(self, root, credentials_fd=None, notify=None, *, seed=None):
         self.notify = notify or (lambda event: None)
         self.tasks = None
         self.root = root
+        self.seed = seed
         self.learning = None
         self.instance = str(uuid.uuid4())
         self.channel = NativeChannel(credentials_fd, self.instance) if credentials_fd is not None else None
@@ -91,7 +92,7 @@ class Backend:
         check(not self.ready)
         require(params == {"version": 2} and type(params["version"]) is int)
         try:
-            self.store = Store(self.root)
+            self.store = Store(self.root, seed=self.seed)
         except sqlite3.OperationalError as exc:
             if "locked" in str(exc):
                 raise Failure(-32021, "Library in use") from None
@@ -188,7 +189,7 @@ class Backend:
         return response(request_id, error=error)
 
 
-async def serve(workspace, credentials_fd):
+async def serve(workspace, credentials_fd, seed):
     def write(data):
         sys.stdout.buffer.write(data + b"\n")
         sys.stdout.buffer.flush()
@@ -197,7 +198,7 @@ async def serve(workspace, credentials_fd):
         if not app.stopping:
             write(encode({"jsonrpc": "2.0", "method": "task.event", "params": event}))
 
-    app = Backend(workspace, credentials_fd, notify)
+    app = Backend(workspace, credentials_fd, notify, seed=seed)
     source = sys.stdin.buffer
     if isinstance(source, io.RawIOBase):
         source = io.BufferedReader(source)
@@ -235,7 +236,7 @@ async def serve(workspace, credentials_fd):
             app.store.db.close()
 
 
-def run(directory, credentials_fd=None):
+def run(directory, credentials_fd=None, *, seed=None):
     root = Path(directory)
     if not root.is_absolute() or not root.is_dir():
         raise ValueError
@@ -245,6 +246,6 @@ def run(directory, credentials_fd=None):
     fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        asyncio.run(serve(workspace, credentials_fd))
+        asyncio.run(serve(workspace, credentials_fd, seed))
     finally:
         os.close(fd)

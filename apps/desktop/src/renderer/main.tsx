@@ -6,4 +6,5 @@ import './study.css'
 import './dialogs.css'
 import './interview.css'
 
+if (location.hash === '#preview') document.title = 'Remna Preview'
 createRoot(document.getElementById('root')!).render(<App />)
