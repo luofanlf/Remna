@@ -6,7 +6,7 @@ import { change, navigate, useView } from './store'
 
 interface Row extends Draft { selected: boolean; matched?: boolean }
 
-export function DraftList({ source, service, close }: { source: Source; service: string; close: () => void }) {
+export function DraftList({ source, configured, close }: { source: Source; configured: boolean; close: () => void }) {
   const { library, deckId, backend } = useView()
   const [rows, setRows] = useState<Row[]>([])
   const [completed, setCompleted] = useState(0)
@@ -139,13 +139,12 @@ export function DraftList({ source, service, close }: { source: Source; service:
         : <label className="dialog-field">出题要求<input maxLength={500} placeholder="例如，重点考察底层原理" disabled={running}
             value={instruction} onChange={e => setInstruction(e.target.value)} /></label>}
       <div className="row generation">
-        <small>共 {total} 段，已完成 {completed} 段。{service
-          ? <>生成时向 {service} 发送当前片段、出题要求、分类和匹配的题目摘要。确认草稿后才入库。</>
-          : '资料已保存在本机。配置文本模型后即可生成卡片。'}</small>
-        {!service ? <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
-          : running ? <button className="outline-btn" onClick={() => {
+        {(running || completed > 0) && <progress aria-label="制卡进度" value={completed || undefined} max={total} />}
+        {running ? <button className="outline-btn" onClick={() => {
             if (run.current) void window.remna.cancelTask(run.current).catch(() => setError('停止失败，请核对最新进度'))
-          }}>停止生成</button> : <button className="primary" disabled={saving || backend !== 'ready'} onClick={generate}>
+          }}>停止生成</button>
+          : !configured ? <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
+          : <button className="primary" aria-describedby="generation-scope" disabled={saving || backend !== 'ready'} onClick={generate}>
             {completed ? '继续生成' : '生成卡片'}
           </button>}
       </div>
@@ -178,7 +177,7 @@ export function DraftList({ source, service, close }: { source: Source; service:
         </button>
       </footer>
     </>}
-    {completed === total && !rows.length && <small>所有片段已处理，没有待确认的草稿。</small>}
+    {completed === total && !rows.length && <p role="status">暂无待确认的草稿</p>}
     {error && <p role="alert">{error}</p>}
   </>
 }

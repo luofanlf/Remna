@@ -57,7 +57,9 @@ dialog.wide h2 { font-size: 22px; font-weight: 650; }
 .source { max-height: 34vh; overflow: auto; padding: 16px 18px; background: var(--rail); border-radius: 7px; }
 .source p { white-space: pre-wrap; margin-top: 6px; line-height: 1.75; }
 .source section + section { margin-top: 12px; }
-.generation { gap: 18px; }
+#generation-scope { margin-bottom: 10px; }
+.row.generation { justify-content: flex-end; gap: 18px; }
+.generation progress { width: 100%; min-width: 0; height: 6px; }
 .generation button, .drafts input[type=checkbox] { flex-shrink: 0; }
 .drafts > section {
   display: grid;

@@ -80,14 +80,13 @@ export function App() {
     }}>
       <button className="create-ai" onClick={() => setImporting(true)}><span className="pointing-hand" />AI 制卡</button>
       <nav className="decks" aria-label="分类">
-        <div className="deck-controls">
-          <button aria-pressed={!deckId} onClick={() => openScope({ deckId: null })}>
-            <Layers />全部分类<small>{library.total}</small>
-          </button>
+        <div className="row section-label">
+          <h2>全部分类 <span>{library.decks.length}</span></h2>
           <button aria-label="新建分类" title="新建分类" onClick={() => setEditing('new')}><Plus /></button>
         </div>
         {library.decks.map(item => <button key={item.id} aria-pressed={item.id === deckId}
-          onClick={() => openScope({ deckId: item.id })}>
+          title={item.id === deckId ? '取消分类筛选' : item.name}
+          onClick={() => openScope({ deckId: item.id === deckId ? null : item.id })}>
           <Folder /><span className="truncate">{item.name}</span><small>{item.total}</small>
         </button>)}
       </nav>

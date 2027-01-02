@@ -55,7 +55,7 @@ export function ImportDialog({ close }: { close: () => void }) {
       return
     }
     setPending(undefined)
-    setMessage(result.existing ? '已找到相同内容，使用已有资料' : '已保存到本机')
+    setMessage(result.existing ? '已找到相同内容，使用已有资料' : '')
     setExisting(await window.remna.documents())
     return window.remna.document(result.id)
   }
@@ -81,7 +81,6 @@ export function ImportDialog({ close }: { close: () => void }) {
       </div>
       {message && <p role="status">{message}</p>}
       {pending ? <>
-        <small>PDF 提取预览 · 共 {pending.preview.total} 段</small>
         <div className="source">
           {pending.preview.sample.map((part, index) => <section key={index}>
             <small>{part.location}</small><p>{part.text}</p>
@@ -94,14 +93,15 @@ export function ImportDialog({ close }: { close: () => void }) {
         </footer>
       </> : source ? <>
         <details>
-          <summary>原文预览 · {source.sections.length} 段</summary>
+          <summary>原文预览</summary>
+          {service && <p id="generation-scope">生成时，{service} 会收到资料片段、出题要求、分类和相关题目摘要。</p>}
           <div className="source">
             {source.sections.map((part,i) => <section key={i}>
               <small>{part.location}</small><p>{part.text}</p>
             </section>)}
           </div>
         </details>
-        <DraftList source={source} service={service ?? ''} close={close} />
+        <DraftList source={source} configured={!!service} close={close} />
       </> : <>
         <input hidden ref={file} type="file" aria-label="选择资料文件" accept=".md,.markdown,.txt,.pdf"
           onChange={event => {
@@ -117,10 +117,8 @@ export function ImportDialog({ close }: { close: () => void }) {
           <button className="primary" disabled={busy || !paste.trim()} onClick={() =>
             load(importPaste, '正在保存…')}>保存并预览</button>
         </div>
-        {service === '' && <div className="row setup-note">
-          <small>可以先预览资料，生成卡片需要文本模型。</small>
-          <button onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
-        </div>}
+        {service === '' && <button className="quiet justify-self-end" onClick={() =>
+          useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>}
         {!!existing.length && <section className="local-sources"><h3>本地资料</h3>
           {existing.map(doc => <button key={doc.id} disabled={busy}
             onClick={() => load(() => window.remna.document(doc.id))}><FileText /><span className="truncate">{doc.title}</span></button>)}

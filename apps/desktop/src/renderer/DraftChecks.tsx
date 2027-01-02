@@ -114,10 +114,11 @@ export function DraftChecks({ target, running, cards, batchId, recheck, onChecke
   }
 
   if (running) return target && <div className="grid gap-1 scroll-mt-16" ref={controls}>
-    <div className="row setup-note">
-      <small role="status">{receipt.childTaskId ? '已排队 · ' : ''}
-        成功后在本机检查本批新增草稿，并与{'interviewId' in target ? '同场草稿、' : ''}已有卡比对。</small>
-      <button disabled={busy} onClick={schedule}>{receipt.childTaskId ? '撤销预约' : '完成后检查重复题'}</button>
+    <div className="row">
+      {receipt.childTaskId && <span role="status">查重已排队</span>}
+      <button className="ml-auto quiet" disabled={busy} onClick={schedule}>
+        {receipt.childTaskId ? '撤销预约' : '完成后检查重复题'}
+      </button>
     </div>
     {message && <small role="alert">{message}</small>}
   </div>
@@ -127,11 +128,12 @@ export function DraftChecks({ target, running, cards, batchId, recheck, onChecke
   </div>
   if (!result && !message && !recheck) return null
   const fronts = result?.matches.length ? new Map(cards.map(item => [item.id, item.front])) : null
+  const status = result ? '已检查 ' + result.checked + ' 张 · 疑似重复 ' + result.matches.length + ' 张'
+    : message || (busy ? '正在本机查重…' : '')
   return <div className="grid gap-1">
-    <div className="row setup-note">
-      <small role="status">{result ? '已检查 ' + result.checked + ' 张 · 疑似重复 ' + result.matches.length + ' 张'
-        : message || (busy ? '正在本机查重…' : '在本机检查当前待审草稿的正面。')}</small>
-      {recheck && <button onClick={check} disabled={busy}>重新查重</button>}
+    <div className="row">
+      {status && <span role="status">{status}</span>}
+      {recheck && <button className="ml-auto quiet" onClick={check} disabled={busy}>重新查重</button>}
     </div>
     {fronts && <ul className="grid gap-1 max-h-32 overflow-auto">
       {result?.matches.map(item => <li className="text-sm wrap-anywhere" key={item.id}>

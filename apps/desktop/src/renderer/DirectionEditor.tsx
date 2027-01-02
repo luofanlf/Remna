@@ -48,14 +48,15 @@ export function DirectionEditor({ completed, started, prepared, onEditing, ...ta
     }
   }
 
+  if (!message && (!state || (!interview && !state.active && !state.nextSection))) return null
   return <div className="grid gap-2">
     {state && <>
       <div className="row">
-        <small className="wrap-anywhere">{interview ? '当前方向' : '当前要求'} · {state.active || '默认'}</small>
-        {state.nextSection && edit === undefined && <button className="outline-btn shrink-0"
+        {(interview || state.active) && <small className="wrap-anywhere">{interview ? '当前方向' : '当前要求'} · {state.active || '默认'}</small>}
+        {state.nextSection && edit === undefined && <button className="outline-btn shrink-0 ml-auto"
           disabled={sending} onClick={() => setEdit(state.pending ?? state.active)}>调整方向</button>}
       </div>
-      {state.nextSection === null ? <small>{interview ? '最后一题已开始，本场无法再调整方向。' : '最后一段已开始，本次无法再调整方向。'}</small> : <>
+      {state.nextSection === null ? interview && <small>最后一题已开始，本场无法再调整方向。</small> : <>
         {state.pending !== null && <div className="row">
           <small role="status" className="wrap-anywhere">从第 {state.nextSection} {interview ? '题' : '段'}起使用新要求 · {state.pending || '默认'}
             {interview && <span className="block">暂停或关闭会清除未生效的调整。</span>}</small>

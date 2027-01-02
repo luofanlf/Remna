@@ -105,9 +105,9 @@ nav button[aria-pressed=true] { background: var(--selected); font-weight: 650; }
 nav button[aria-pressed=true] .lucide-folder { fill: currentColor; }
 nav small { margin-left: auto; font-variant-numeric: tabular-nums; }
 .section-label { color: var(--muted); font-size: 13px; margin: 0 0 4px 10px; }
-.deck-controls { display: flex; gap: 2px; margin-bottom: 4px; }
-.deck-controls button:first-child { flex: 1; min-width: 0; white-space: nowrap; }
-.deck-controls button:last-child, .section-label button { width: 30px; padding: 5px; justify-content: center; color: var(--muted); }
+.section-label h2 { font-size: inherit; font-weight: 500; cursor: default; }
+.section-label h2 span { margin-left: 3px; font-variant-numeric: tabular-nums; }
+.section-label button { width: 30px; padding: 5px; justify-content: center; color: var(--muted); }
 .rail-footer { display: flex; gap: 2px; margin-top: auto; padding-top: 9px; }
 .rail-footer button { padding-inline: 8px; }
 .rail-footer > button:first-child { margin-right: auto; }
@@ -147,7 +147,6 @@ header strong { font-weight: 600; }
 @media (max-width: 840px) {
   :root { --gutter: 30px; }
   aside { width: 176px; padding-inline: 10px; }
-  .deck-controls button:first-child { gap: 6px; padding-inline: 6px; }
   header { min-height: 61px; padding-inline: 23px; }
   .columns { grid-template-columns: minmax(0,1fr) 108px 16px; }
   .columns span:nth-child(2) { display: none; }
@@ -155,9 +154,6 @@ header strong { font-weight: 600; }
 @media (max-width: 700px) {
   :root { --gutter: 20px; }
   aside { width: 160px; }
-  .deck-controls button:first-child { font-size: 13px; padding-inline: 4px; gap: 4px; }
-  .deck-controls button:first-child svg { display: none; }
-  .deck-controls button:last-child { width: 26px; }
   .rail-footer button { gap: 6px; white-space: nowrap; padding-inline: 5px; }
   header { padding-inline: 17px; gap: 9px; }
   .tabs { gap: 16px; }
