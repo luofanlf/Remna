@@ -106,7 +106,7 @@ export function InterviewReport({ session, ui, disabled, modified, dirty, drafts
           onChange={event => ui.open({ sessionId, interviewId, reportId: event.target.value })}>
           {session.reports.map(({ id, version }) => <option value={id} key={id}>第 {version} 版</option>)}
         </select></label>}
-        <div className="project-note"><small>整场复盘 · 第 {report.version} 版</small><p>{report.summary}</p></div>
+        <div className="interview-summary"><small>整场复盘 · 第 {report.version} 版</small><p>{report.summary}</p></div>
       </>}
       {!!turns.length && <details open={!report || undefined} key={'record-' + (report?.reportId ?? 'questions')}>
         <summary>{report ? '逐题评价与原始问答' : '原始问答记录'}</summary>

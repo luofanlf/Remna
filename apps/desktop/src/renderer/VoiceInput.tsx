@@ -127,7 +127,9 @@ export function VoiceInput({ disabled, setBusy, append, explicitUpload }: Props)
 
   return <div>
     <div className="toolbar">
-      {phase === 'idle' && <button className="quiet" disabled={disabled} onClick={record}><Mic />语音输入</button>}
+      {phase === 'idle' && <button className="quiet mic" title="语音输入" aria-label="语音输入" disabled={disabled} onClick={record}>
+        <Mic /><span>语音输入</span>
+      </button>}
       {phase === 'requesting' && <small>等待麦克风授权</small>}
       {phase === 'recording' && <>
         <button className="recording" onClick={() => { approved.current = true; release() }}>

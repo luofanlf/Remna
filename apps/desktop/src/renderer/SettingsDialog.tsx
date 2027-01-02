@@ -102,10 +102,10 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
     }
   }
 
-  return <dialog ref={dialog} onCancel={event => writing ? event.preventDefault() : close()} aria-label="模型设置">
+  return <dialog className="wide model-settings" ref={dialog} onCancel={event => writing ? event.preventDefault() : close()} aria-label="模型设置">
     <form onSubmit={submit} onChange={() => setFeedback(undefined)} key={kind}>
       <div className="row"><h2>模型设置</h2>
-        <div className="switch">
+        <div className="model-tabs" role="group" aria-label="服务类型">
           {(['text', 'speech'] as const).map(value =>
             <button key={value} type="button" disabled={busy} aria-pressed={kind === value} onClick={() => {
               if (kind === value) return
@@ -117,9 +117,9 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
         </div>
       </div>
       {config && <fieldset className="contents" disabled={busy}>
-        <label>API 地址<input type="url" required name="base" placeholder="https://api.openai.com/v1" defaultValue={config.base} /></label>
-        <label>模型名称<input name="model" required defaultValue={config.model} /></label>
-        {config.hasKey && !replacement ? <div className="saved-key" role="group" aria-label="已保存的密钥">
+        <label className="dialog-field">API 地址<input type="url" required name="base" placeholder="https://api.openai.com/v1" defaultValue={config.base} /></label>
+        <label className="dialog-field">模型名称<input name="model" required defaultValue={config.model} /></label>
+        {config.hasKey && !replacement ? <div className="dialog-field" role="group" aria-label="已保存的密钥">
           <span>API Key</span>
           <div className="key-actions">
             <LockKeyhole size={15} aria-hidden="true" />已加密保存
@@ -129,7 +129,7 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
             }}>更换</button>
             <button type="button" className="danger" onClick={() => confirmation.current?.showModal()}>删除</button>
           </div>
-        </div> : <div className="key-entry">
+        </div> : <div className="dialog-field key-entry">
           <label htmlFor="model-key">API Key</label>
           {replacement && <button type="button" onClick={() => {
             setReplacement(undefined)
@@ -145,7 +145,7 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
         </div>}
         {kind === 'text' && <label className="row stream-option">
           <input type="checkbox" name="stream" defaultChecked={config.stream !== false} />
-          流式输出<small>服务不支持时可关闭</small>
+          流式输出
         </label>}
         <small>{kind === 'text' ? '提交批改会发送卡片正反面和你的回答。测试连接只发送测试消息。' :
           '结束录音后，将音频发送至此地址转写。'}</small>
@@ -157,7 +157,7 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
           setFeedback(undefined)
           setRetry(value => value + 1)
         }}>重新读取</button>}
-        {kind === 'text' && <button disabled={!canSubmit} value="test">{feedback === 'testing' ? '连接中…' : '测试连接'}</button>}
+        {kind === 'text' && <button className="outline-btn" disabled={!canSubmit} value="test">{feedback === 'testing' ? '连接中…' : '测试连接'}</button>}
         <button type="button" disabled={writing} onClick={close}>取消</button>
         <button className="primary" disabled={!canSubmit}>{feedback === 'saving' ? '保存中…' : '保存'}</button>
       </footer>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Layers, MessagesSquare, PanelLeft } from 'lucide-react'
+import { PanelLeft } from 'lucide-react'
 import { useView } from './store'
 
 interface Props {
@@ -13,20 +13,19 @@ export function Sidebar({ interview = false, disabled, switchSpace, children }: 
   const collapsed = useView(state => state.collapsed)
   if (collapsed) return null
   return <aside>
-    <div className="brand">Remna</div>
+    <div className="rail-top"><ToggleSidebar inSidebar /></div>
+    <div className="brand" role="img" aria-label="Remna"><span>Remna</span></div>
     <div className="switch space-switch" role="group" aria-label="切换学习空间">
-      <button aria-pressed={!interview} onClick={interview ? switchSpace : undefined} disabled={interview && disabled}>
-        <Layers />闪卡
-      </button>
-      <button aria-pressed={interview} onClick={interview ? undefined : switchSpace}>
-        <MessagesSquare />AI 面试
-      </button>
+      <button aria-pressed={!interview} onClick={interview ? switchSpace : undefined} disabled={interview && disabled}>闪卡</button>
+      <button aria-pressed={interview} onClick={interview ? undefined : switchSpace}>AI 面试</button>
     </div>
     {children}
   </aside>
 }
 
-export function ToggleSidebar() {
+export function ToggleSidebar({ inSidebar = false }: { inSidebar?: boolean }) {
   const collapsed = useView(state => state.collapsed)
-  return <button aria-label="切换侧栏" onClick={() => useView.setState({ collapsed: !collapsed })}><PanelLeft /></button>
+  if (inSidebar === collapsed) return null
+  return <button className="rail-toggle" aria-label="切换侧栏" aria-expanded={!collapsed}
+    title={collapsed ? '展开侧栏' : '收起侧栏'} onClick={() => useView.setState({ collapsed: !collapsed })}><PanelLeft /></button>
 }

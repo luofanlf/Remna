@@ -1,7 +1,7 @@
 import { useView } from './store'
 import { DraftList } from './DraftList'
 import { useEffect, useRef, useState } from 'react'
-import { FileText, Upload } from 'lucide-react'
+import { FileText, Upload, X } from 'lucide-react'
 import type { DocumentFormat, DocumentImport, Source } from '../shared/document'
 
 export function ImportDialog({ close }: { close: () => void }) {
@@ -75,8 +75,9 @@ export function ImportDialog({ close }: { close: () => void }) {
 
   return <dialog ref={dialog} onCancel={close} className="wide" aria-label="AI 制卡">
     <div className="import-pane">
-      <div className="row"><h2 className="truncate">{source?.title ?? pending?.preview.title ?? 'AI 制卡'}</h2>
-        <button className="quiet shrink-0" onClick={close}>关闭</button>
+      <div className="row"><h2 className="truncate">{source?.title ?? pending?.preview.title ?? '从笔记制卡'}</h2>
+        {source && <button className="quiet shrink-0 ml-auto" onClick={() => { setSource(undefined); setMessage('') }}>返回资料列表</button>}
+        <button className="shrink-0" aria-label="关闭" onClick={close}><X /></button>
       </div>
       {message && <p role="status">{message}</p>}
       {pending ? <>
@@ -101,29 +102,29 @@ export function ImportDialog({ close }: { close: () => void }) {
           </div>
         </details>
         <DraftList source={source} service={service ?? ''} close={close} />
-        <button onClick={() => { setSource(undefined); setMessage('') }}>返回资料列表</button>
       </> : <>
-        <small>导入笔记或粘贴文本，AI 将生成卡片草稿。核对并确认后才会加入卡库。</small>
-        {service === '' && <div className="row setup-note">
-          <small>可以先预览资料，生成卡片需要文本模型。</small>
-          <button onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
-        </div>}
         <input hidden ref={file} type="file" aria-label="选择资料文件" accept=".md,.markdown,.txt,.pdf"
           onChange={event => {
             const selected = event.target.files?.[0]
             event.target.value = ''
             if (selected) void load(() => importFile(selected), '正在读取…')
           }} />
-        <button disabled={busy} className="outline-btn" onClick={() => file.current?.click()}>
-          <Upload />选择 Markdown、TXT 或 PDF
-        </button>
-        <label>粘贴文本<textarea rows={5} value={paste} onChange={event => setPaste(event.target.value)} /></label>
-        <button className="primary" disabled={busy || !paste.trim()} onClick={() =>
-          load(importPaste, '正在保存…')}>保存并预览</button>
-        {!!existing.length && <div><small>本地资料</small>
-          {existing.map(doc => <button key={doc.id} disabled={busy} className="w-full justify-start"
-            onClick={() => load(() => window.remna.document(doc.id))}><FileText /><span className="truncate">{doc.title}</span></button>)}
+        <textarea aria-label="粘贴文本" placeholder="粘贴文本…" rows={5} value={paste} onChange={event => setPaste(event.target.value)} />
+        <div className="row">
+          <button disabled={busy} className="outline-btn" onClick={() => file.current?.click()}>
+            <Upload />选择 Markdown、TXT 或 PDF
+          </button>
+          <button className="primary" disabled={busy || !paste.trim()} onClick={() =>
+            load(importPaste, '正在保存…')}>保存并预览</button>
+        </div>
+        {service === '' && <div className="row setup-note">
+          <small>可以先预览资料，生成卡片需要文本模型。</small>
+          <button onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
         </div>}
+        {!!existing.length && <section className="local-sources"><h3>本地资料</h3>
+          {existing.map(doc => <button key={doc.id} disabled={busy}
+            onClick={() => load(() => window.remna.document(doc.id))}><FileText /><span className="truncate">{doc.title}</span></button>)}
+        </section>}
       </>}
     </div>
   </dialog>

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Folder, FolderGit2, FolderOpen, Layers, LayoutList, MessageSquare,
-  Plus, Settings2, SquarePen } from 'lucide-react'
+import { ChevronDown, ChevronRight, Folder, FolderGit2, FolderOpen, Layers, MessageCircle, Plus } from 'lucide-react'
 import type { InterviewProject, InterviewQuery, InterviewSummary, SaveInterviewProject } from '../shared/interview'
 import type { WorkspaceSelection } from '../shared/library'
 import type { SessionRow } from './interview-tree'
@@ -36,7 +35,7 @@ export function ProjectSidebar({ projects, project, tree, session, disabled, go 
   return <>
     <button className="create-ai" disabled={disabled} onClick={() =>
       go(project ? { view: 'start', id: project.id } : { view: 'new' })}>
-      <SquarePen />{project ? '新建会话' : '新建项目'}
+      <Plus />{project ? '新建会话' : '新建项目'}
     </button>
     <nav className="project-tree" aria-label="面试项目">
       <div className="row section-label">面试项目
@@ -62,21 +61,13 @@ export function ProjectSidebar({ projects, project, tree, session, disabled, go 
           {open && sessions && <div className="session-tree">
             {[...sessions.values()].map(row => <button key={row.id} title={row.title} aria-pressed={sessionId === row.id}
               disabled={disabled} onClick={() => openSession(go, row)}>
-              <MessageSquare /><span className="truncate">{row.title}</span>
+              <MessageCircle /><span className="truncate">{row.title}</span>
               {session?.sessionId === row.id && !session.paused && ['next', 'answer'].includes(session.phase) && <span className="live-dot" />}
             </button>)}
           </div>}
         </div>
       })}
     </nav>
-    {project && <>
-      <button className="settings" disabled={disabled} onClick={() => go({ view: 'home', id: project.id })}>
-        <LayoutList />项目概览
-      </button>
-      <button className="settings" disabled={disabled} onClick={() => go({ view: 'settings', id: project.id })}>
-        <Settings2 />项目设置
-      </button>
-    </>}
   </>
 }
 
@@ -91,24 +82,12 @@ export function Overview({ project, sessions, go, disabled }: Views & {
   const settings = () => go({ view: 'settings', id })
   return <>
     <div className="project-title">
-      <span><FolderGit2 /></span>
-      <div className="grow"><h1>{name}</h1><small>{sessions.length} 个会话</small></div>
+      <h1 className="grow">{name}</h1>
       <button className="primary shrink-0" disabled={disabled} onClick={() => go({ view: 'start', id })}><Plus />新建会话</button>
     </div>
-    <div className="row"><h3>出题来源</h3><small>可单独关联，也可同时使用</small></div>
-    <div className="project-sources">
-      <div><FolderGit2 /><div className="grow">本地代码仓库
-        <small className="block">{workspaceName ? workspaceName + ' · 只读' : '尚未关联'}</small>
-      </div><button disabled={disabled} onClick={settings}>{workspaceName ? '更换' : '关联'}</button></div>
-      <div><Layers /><div className="grow">卡片分类
-        <small className="block">{source ? source.name + ' · ' + source.total + ' 张' : sourceDeckId ? '原分类已删除' : '尚未关联'}</small>
-      </div><button disabled={disabled} onClick={settings}>{source ? '更换' : '关联'}</button></div>
-    </div>
-    <h3>项目会话</h3>
-    {!sessions.length ? <p className="project-note quiet">还没有会话。新建一个会话，开始这个项目的第一次面试。</p>
-      : <div className="session-list">
+    {!sessions.length ? <p className="quiet">还没有会话</p>
+      : <div className="session-list" role="group" aria-label={`项目会话，共 ${sessions.length} 个`}>
         {sessions.map(row => <button key={row.id} disabled={disabled} onClick={() => openSession(go, row)}>
-          <MessageSquare />
           <span className="min-w-0 grow"><strong className="block truncate">{row.title}</strong>
             <small>{row.latest.imported ? '导入问答' : row.rounds.length + ' 场面试'}</small></span>
           <small>{new Date(row.latest.createdAt).toLocaleDateString()}</small>
@@ -116,6 +95,17 @@ export function Overview({ project, sessions, go, disabled }: Views & {
           <ChevronRight />
         </button>)}
       </div>}
+    <details key={id} open={!sessions.length}>
+      <summary>出题来源</summary>
+      <div className="project-sources">
+        <div><FolderGit2 /><div className="grow">本地代码仓库
+          <small className="block">{workspaceName ? workspaceName + ' · 只读' : '尚未关联'}</small>
+        </div><button disabled={disabled} onClick={settings}>{workspaceName ? '更换' : '关联'}</button></div>
+        <div><Layers /><div className="grow">卡片分类
+          <small className="block">{source ? source.name + ' · ' + source.total + ' 张' : sourceDeckId ? '原分类已删除' : '尚未关联'}</small>
+        </div><button disabled={disabled} onClick={settings}>{source ? '更换' : '关联'}</button></div>
+      </div>
+    </details>
   </>
 }
 

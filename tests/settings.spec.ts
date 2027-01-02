@@ -26,7 +26,7 @@ test('文本模型设置损坏时仍可自评，修复配置后可原地重新�
       await expect(page.getByRole('status')).toContainText('批改设置读取失败')
       await page.getByLabel('你的回答').fill('我的答案')
       await expect(button('AI 批改')).toBeDisabled()
-      await button('查看背面').click()
+      await button('翻页').click()
       await page.getByRole('button', { name: /^良好/ }).click()
       await expect(button('今日复习 0')).toBeVisible()
 

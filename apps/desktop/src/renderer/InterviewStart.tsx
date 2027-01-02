@@ -104,13 +104,13 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
           <h1>新建会话</h1>
           <button className="outline-btn" onClick={() => setImporting(true)}>导入已有问答</button>
         </div>
-        <small>首场主题将作为会话名称。新会话不带入旧问答或考点，同一会话可练习多场。</small>
+        <small>首场主题将作为会话名称。新会话不带入旧问答或考点。</small>
       </div>}
       {!resume && fields}
       {!again && !session?.imported && <div>
         <div className="row">
           <h3>出题来源</h3>
-          {!session && <button className="text-accent" onClick={() => go({ view: 'settings', id: project.id })}>调整关联</button>}
+          {!session && <button onClick={() => go({ view: 'settings', id: project.id })}>调整关联</button>}
         </div>
         <div className="project-sources">
           {workspaceName && <div><FolderGit2 />
@@ -128,22 +128,21 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
         <button className="primary" onClick={authorize} disabled={blocked || !session?.grantId || !topic.trim()}>
           确认新场次
         </button>
-      </footer> : ready ? <>
-        <div className="project-note">
+      </footer> : <>
+        {ready ? <div className="project-note">
           <p>接收服务 · {endpoint.model} · {endpoint.base}</p>
           {session?.imported ? <small>确认后仅允许复盘和制卡使用本场问答及参考资料。不会读取项目目录或卡片。</small>
             : <small>{session ? '确认恢复即同意此服务接收本场历史。' : '每场最多 10 题，含追问。'}
               确认后助手可将{workspaceName && '只读目录内的文件名与代码片段、'}{sourceDeckId && '关联分类中的卡片正背面、'}
               面试主题和已提交的回答发送至该服务，调用可能计费。</small>}
-        </div>
-        <button className="primary" onClick={authorize} disabled={blocked || (!session && !topic.trim())}>
-          {session?.imported ? '确认恢复问答' : session ? '确认恢复面试' : '确认开始面试'}
-        </button>
-      </> : <div className="row setup-note">
-        <small>请先配置用于面试的文本模型。</small>
-        <button onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
-      </div>}
-      {!session && <button className="quiet" onClick={() => go({ view: 'home', id: project.id })}>取消</button>}
+        </div> : <small>请先配置用于面试的文本模型。</small>}
+        <footer>
+          {!session && <button className="quiet mr-auto" onClick={() => go({ view: 'home', id: project.id })}>取消</button>}
+          {ready ? <button className="primary" onClick={authorize} disabled={blocked || (!session && !topic.trim())}>
+            {session?.imported ? '确认恢复问答' : session ? '确认恢复面试' : '确认开始面试'}
+          </button> : <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>}
+        </footer>
+      </>}
     </fieldset>
     {dialog}
   </>
