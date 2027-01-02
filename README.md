@@ -32,7 +32,7 @@ Remna 是一款面向技术面试与编程自学的 macOS 双面卡片应用。�
 
 ## PR 检查
 
-按[分支与交付约定](AGENTS.md#分支与交付)，小型体验修复和日常文档更新在最新 `main` 上自检后直接提交、推送。大型开发使用工作分支和 PR。直接推送不会触发下方的 PR 检查。
+按[分支与交付约定](AGENTS.md#分支与交付)，小型体验修复和日常文档更新在分支规则允许时直接在最新 `main` 上自检并推送。直接推送不会触发下方的 PR 检查。大型开发和交付流程调整使用工作分支，Codex 自动创建或复用本次任务的 PR。
 
 发往 `main` 的 PR 由 [GitHub Actions](.github/workflows/ci.yml) 在 Ubuntu 上运行 `Remna checks`。同一 PR 有新提交时取消旧任务。安装锁定依赖后依次执行以下命令。
 
@@ -45,7 +45,7 @@ pnpm build
 
 `test:backend` 覆盖 Python 后端、SQLite 迁移和模型测试工具的离线自检。桌面单测已包含子进程协议与 preload 回归，CI 无需再跑一次 `test:migration`。构建只生成桌面应用的代码包，不启动 Electron，不打包 DMG，也不调用真实模型。
 
-提 PR 后由 Codex 启动独立 QA 子 Agent，按变更范围复验，涉及桌面流程时在 macOS 上运行后台端到端测试。CI 和 QA 的结论分开报告，由用户审批合并。
+Codex 在开发任务中按[自动合并约定](AGENTS.md#自动合并与独立-qa)跟进自己的 PR。独立 QA 按变更范围复验，涉及桌面流程时在 macOS 上使用隐藏窗口。最新提交的 CI、必需检查和 QA 均通过，且审查与分支规则允许后，Codex 合并该提交并核对 `origin/main`。用户可以随时要求保留 PR 供人工审批。其他人的 PR 不会被自动处理。
 
 ## 本地开发
 
