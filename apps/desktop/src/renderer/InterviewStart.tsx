@@ -34,6 +34,7 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
   const previous = decks.find(deck => deck.id === session?.deckId)?.id
   const deckId = preferred ?? previous ?? ''
   const ready = !!endpoint?.base && !!endpoint.model
+  const service = ready ? endpoint.model + ' · ' + endpoint.base : ''
   const { workspaceName, sourceDeckId } = session ?? project
   const source = decks.find(deck => deck.id === sourceDeckId)
   const { workspace, pick, release } = directory
@@ -70,16 +71,13 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
 
   const fields = <>
     <label>面试主题<textarea maxLength={500} rows={2} value={topic} onChange={event => setTopic(event.target.value)}
-      placeholder="例如，练习讲清楚项目怎样从中断的位置继续制卡" /></label>
-    <div>
-      <div className="row items-end">
-        <label className="grow min-w-0">目标分类<select value={deckId} onChange={event => setPreferred(event.target.value)}>
-          <option value="">暂不指定</option>
-          {decks.map(deck => <option key={deck.id} value={deck.id}>{deck.name}</option>)}
-        </select></label>
-        <button className="outline-btn shrink-0" onClick={() => setCreating(true)}>新建分类</button>
-      </div>
-      <small>仅用于草稿入库，不会授予读取权限。也可在审核时选择。</small>
+      placeholder="例如，Redis 持久化" /></label>
+    <div className="row items-end">
+      <label className="grow min-w-0">制卡目标分类<select value={deckId} onChange={event => setPreferred(event.target.value)}>
+        <option value="">审核时选择</option>
+        {decks.map(deck => <option key={deck.id} value={deck.id}>{deck.name}</option>)}
+      </select></label>
+      <button className="outline-btn shrink-0" onClick={() => setCreating(true)}>新建分类</button>
     </div>
   </>
   const dialog = creating && <DeckDialog close={() => setCreating(false)} onCreated={setPreferred} />
@@ -90,21 +88,13 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
   </>
   return <>
     <fieldset disabled={disabled} className="grid gap-4">
-      {again ? <div className="project-note">
-        <strong>在此会话再练一场</strong>
-        <p>沿用本会话的出题来源和模型服务，从第 1 题重新开始。旧问答和待审草稿保留，出题前可选择是否参考已复盘的考点。</p>
-      </div> : session ? <div className="project-note">
+      {again ? <h3>在此会话再练一场</h3> : session ? <div className="project-note">
         <strong>已暂停</strong>
-        <p>仅回看无需授权。{session.imported ? '继续复盘或制卡前，请核对文本服务。'
-          : '恢复将沿用会话创建时的来源。' + (workspaceName ? '请重新选择「' + workspaceName + '」原目录。' : '')}</p>
-        <small>上次服务 · {session.service}</small>
+        {workspaceName && !workspace && <p>请重新选择「{workspaceName}」原目录。</p>}
         {!!session.turns.at(-1)?.direction && <p>上次方向 · {session.turns.at(-1)?.direction}</p>}
-      </div> : <div>
-        <div className="row">
-          <h1>新建会话</h1>
-          <button className="outline-btn" onClick={() => setImporting(true)}>导入已有问答</button>
-        </div>
-        <small>首场主题将作为会话名称。新会话不带入旧问答或考点。</small>
+      </div> : <div className="row">
+        <h1>新建会话</h1>
+        <button className="outline-btn" onClick={() => setImporting(true)}>导入已有问答</button>
       </div>}
       {!resume && fields}
       {!again && !session?.imported && <div>
@@ -121,7 +111,7 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
         </div>
         {missing && <small role="alert">{resume ? '原分类已删除，仅可回看本机记录。' : '请先在项目设置更换或解除原分类。'}</small>}
         {!session && empty && <small role="alert">该分类尚无卡片，请先添加卡片或关联本地代码仓库。</small>}
-        {noSource && <small>请先关联本地代码仓库或卡片分类，也可以直接导入已有问答。</small>}
+        {noSource && <p>请关联代码仓库或卡片分类，或导入已有问答。</p>}
       </div>}
       {again ? <footer>
         <button onClick={cancelAgain}>取消</button>
@@ -129,13 +119,13 @@ export function Access({ project, directory, go, endpoint, ui, disabled, cancelA
           确认新场次
         </button>
       </footer> : <>
-        {ready ? <div className="project-note">
-          <p>接收服务 · {endpoint.model} · {endpoint.base}</p>
-          {session?.imported ? <small>确认后仅允许复盘和制卡使用本场问答及参考资料。不会读取项目目录或卡片。</small>
-            : <small>{session ? '确认恢复即同意此服务接收本场历史。' : '每场最多 10 题，含追问。'}
-              确认后助手可将{workspaceName && '只读目录内的文件名与代码片段、'}{sourceDeckId && '关联分类中的卡片正背面、'}
-              面试主题和已提交的回答发送至该服务，调用可能计费。</small>}
-        </div> : <small>请先配置用于面试的文本模型。</small>}
+        {ready && !noSource && !missing && !empty && <div className="project-note">
+          {session && session.service !== service && <p>上次服务 · {session.service}</p>}
+          <strong>{service}</strong>
+          <p>{session?.imported ? '复盘和制卡只发送本场问答及参考资料。'
+            : <>确认后可发送{workspaceName && '只读目录内的文件名和代码片段、'}{sourceDeckId && '关联分类的卡片正背面、'}
+              {session && '本场历史、'}面试主题和回答。</>}调用可能计费。</p>
+        </div>}
         <footer>
           {!session && <button className="quiet mr-auto" onClick={() => go({ view: 'home', id: project.id })}>取消</button>}
           {ready ? <button className="primary" onClick={authorize} disabled={blocked || (!session && !topic.trim())}>

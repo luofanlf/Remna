@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, FolderGit2, Layers, LoaderCircle, Mic } from 'lucide-react'
+import { ArrowLeft, FolderGit2, Info, Layers, LoaderCircle, Mic } from 'lucide-react'
 import { Access, type Consent, type Controls } from './InterviewStart'
 import type { Interview, InterviewSummary, Turn } from '../shared/interview'
 import { useView } from './store'
@@ -34,9 +34,7 @@ function NextQuestion({ session, ui, disabled, canAsk }: Controls & { session: I
           setInclude(event.target.checked)
           setSummarize(false)
         }} />
-        <span>本题带入已复盘场次的考点
-          <small className="block">不勾选时只使用本场和项目资料。旧场原答、评价与代码不会随考点发送。</small>
-        </span>
+        <span>本题带入已复盘场次的考点</span>
       </label>
       <details>
         <summary>查看可参考的 {sources.length} 场考点</summary>
@@ -46,12 +44,10 @@ function NextQuestion({ session, ui, disabled, canAsk }: Controls & { session: I
           </p>)}
         </div>
       </details>
-      {include && <small>仅向 {session.service} 发送上述范围内的考点，空间不足时会减少带入内容。</small>}
+      {include && <p>仅向 {session.service} 发送旧场考点，不含原答、评价或代码。</p>}
       {include && canSummarize && <label className="project-point">
         <input type="checkbox" checked={summarize} onChange={event => setSummarize(event.target.checked)} />
-        <span>允许额外调用一次模型精简考点
-          <small className="block">可能产生额外费用。跳过时只在本机整理，仍可继续提问。</small>
-        </span>
+        <span>允许额外调用一次模型精简考点（可能计费）</span>
       </label>}
     </fieldset>}
     <footer>
@@ -63,7 +59,8 @@ function NextQuestion({ session, ui, disabled, canAsk }: Controls & { session: I
   </>
 }
 
-function InterviewVoice({ setBusy, append }: {
+function InterviewVoice({ busy, setBusy, append }: {
+  busy: boolean
   setBusy: (busy: boolean) => void
   append: (text: string) => void
 }) {
@@ -87,7 +84,7 @@ function InterviewVoice({ setBusy, append }: {
         : <button className="mic" aria-label="配置语音服务" title="配置语音服务"
           onClick={() => useView.setState({ settingsOpen: 'speech' })}><Mic /></button>}
     </div>
-    {service && <small>转写时录音将发给 {service}。每次最多 5 分钟，文字可编辑，提交后才记入面试。</small>}
+    {busy && service && <small>转写时录音将发给 {service}</small>}
   </>
 }
 
@@ -130,7 +127,7 @@ function Questions({ session, disabled, ui, dirty, canAsk }: SessionProps & { ca
   return <>
     <div className="interview-progress">
       <small role="progressbar" aria-label="提问进度" aria-valuenow={turns.length} aria-valuemax={turns.length + remaining}>
-        已问 {turns.length} 题 · 还可问 {remaining} 题
+        剩余 {remaining} 题
       </small>
       {!!focuses.length && <details><summary>已问考点</summary><small>{focuses.join('、')}</small></details>}
     </div>
@@ -148,7 +145,7 @@ function Questions({ session, disabled, ui, dirty, canAsk }: SessionProps & { ca
           setDiscard(undefined)
         }} />}
       {grantId && !discard && !disabled &&
-        <InterviewVoice key={[sessionId, interviewId, current.turnId, grantId].join('/')} setBusy={setRecording}
+        <InterviewVoice key={[sessionId, interviewId, current.turnId, grantId].join('/')} busy={recording} setBusy={setRecording}
           append={text => setAnswer(previous => previous ? previous + ' ' + text : text)} />}
       {overLimit && <small role="alert">当前 {answer.length} 字，请精简至 4000 字以内再提交。</small>}
     </div>}
@@ -185,6 +182,7 @@ function InterviewView({ session, ui, disabled, dirty, rounds, ...access }: Sess
   const [confirm, setConfirm] = useState<Confirmation>()
   const [modified, setModified] = useState(false)
   const [again, setAgain] = useState(false)
+  const [showScope, setShowScope] = useState(false)
   const [tab, setTab] = useState<'interview' | 'review' | 'cards'>()
   const { sessionInfo, phase, grantId, sessionId, projectId } = session
   const source = useView(state => state.library.decks.find(deck => deck.id === session.sourceDeckId))
@@ -218,20 +216,22 @@ function InterviewView({ session, ui, disabled, dirty, rounds, ...access }: Sess
           制卡{!!totalPending && ' ' + totalPending}
         </button>
       </div>
-      {rounds.length > 1 ? <select aria-label="切换场次" disabled={controls.disabled}
+      {rounds.length > 1 && <select aria-label="切换场次" disabled={controls.disabled}
         value={session.interviewId} onChange={event =>
           access.go({ view: 'session', id: projectId, query: { sessionId, interviewId: event.target.value } })}>
         {rounds.map(round => <option key={round.interviewId} value={round.interviewId}>
           第 {round.number} 场 · {round.topic}
         </option>)}
-      </select> : <small className="truncate">第 {session.number} 场{session.number > 1 && ' · ' + session.topic}</small>}
+      </select>}
+      <button className="quiet" aria-label="会话信息" title="会话信息" aria-expanded={showScope}
+        onClick={() => setShowScope(value => !value)}><Info size={16} /></button>
     </div>
-    <div className="interview-scope">
+    {showScope && <div className="interview-scope">
       {session.workspaceName && <span><FolderGit2 />{session.workspaceName}</span>}
       {session.sourceDeckId && <span><Layers />{source?.name ?? '原分类已删除'}</span>}
       {session.imported && <span>导入问答</span>}
-      <small className="truncate" title={session.service}>{session.service}</small>
-    </div>
+      <span>{session.service}</span>
+    </div>}
     {session.unusedDirection && <small>提问已结束，最后一次调整未应用。</small>}
     {!ended && empty && <small role="alert">关联分类已无卡片，无法继续出题。请在闪卡空间为该分类添加卡片。</small>}
     {session.paused && <Access {...access} {...controls} />}

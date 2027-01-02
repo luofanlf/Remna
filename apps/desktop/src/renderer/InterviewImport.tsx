@@ -64,21 +64,15 @@ export function InterviewImport({ ui, endpoint, workspace, project, disabled, to
       <button className="danger" onClick={back}>放弃并返回</button>
     </div>}
     <fieldset disabled={disabled || discard} className="grid gap-3">
-      <small>单独建立面试记录，不读取项目目录、卡片或其他会话。确认导入时仅保存到本机，点击复盘后才发送。
-        {workspace && '确认后将释放「' + workspace.name + '」的临时权限。'}</small>
       {children}
       {!pairs ? <>
         <label>粘贴问答<textarea rows={7} value={raw}
-          placeholder={'问：Redis 如何保存快照？\n答：使用 RDB。\n参考：可选，填写你已核对的资料。'}
+          placeholder={'问：Redis 如何保存快照？\n答：使用 RDB。\n参考：可选'}
           onChange={event => { setRaw(event.target.value); setError('') }} /></label>
-        <small>每题用「问：」「答：」分行标明角色，也支持 Q / A。可另起一行加「参考：」。一次最多 10 题。</small>
         {error && <small role="alert">{error}</small>}
         <button className="primary" disabled={!raw.trim()} onClick={parse}>核对问答</button>
       </> : <>
-        <div className="project-note">
-          <strong>请核对 {pairs.length} 组问答的角色和分段</strong>
-          <p>只用你提供的参考资料核实回答。缺少依据的题目可以复盘，无法用于制卡。</p>
-        </div>
+        {pairs.some(pair => !pair.reference?.trim()) && <p>缺少参考资料的题目只能复盘，不能制卡。</p>}
         {pairs.map((pair, i) => {
           const label = '第 ' + (i + 1) + ' 题'
           return <section className="grid gap-2 border-t border-neutral-500/20 pt-3" key={i}>
@@ -101,13 +95,12 @@ export function InterviewImport({ ui, endpoint, workspace, project, disabled, to
         })}
         <button className="outline-btn" disabled={pairs.length >= 10}
           onClick={() => setPairs([...pairs, { question: '', answer: '' }])}>添加一题</button>
-        {ready ? <footer>
-          <small className="mr-auto">{problem || '复盘服务 · ' + endpoint.model + ' · ' + endpoint.base}</small>
-          <button className="primary" disabled={!!problem} onClick={submit}>确认导入问答</button>
-        </footer> : <div className="row setup-note">
-          <small>请先配置用于复盘的文本服务。</small>
-          <button onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
-        </div>}
+        {workspace && <p>导入后将释放「{workspace.name}」的临时权限。</p>}
+        <footer>
+          {problem && <span className="mr-auto" role="alert">{problem}</span>}
+          {ready ? <button className="primary" disabled={!!problem} onClick={submit}>确认导入问答</button>
+            : <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>}
+        </footer>
       </>}
     </fieldset>
   </>

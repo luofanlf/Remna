@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { CircleAlert, CircleCheck, CircleX, LoaderCircle, LockKeyhole } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleX, Info, LoaderCircle, LockKeyhole } from 'lucide-react'
 import { settingsReadErrors, type Kind, type ProbeResult, type Settings } from '../shared/ai'
 
 type Feedback = 'testing' | 'saving' | 'deleting' | 'deleted' | ProbeResult | { error: string }
@@ -36,6 +36,7 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
   const confirmation = useRef<HTMLDialogElement>(null)
   const replaceButton = useRef<HTMLButtonElement>(null)
   const [kind, setKind] = useState<Kind>(initial)
+  const [showScope, setShowScope] = useState(false)
   const [config, setConfig] = useState<Settings>()
   const [retry, setRetry] = useState(0)
   const [replacement, setReplacement] = useState<'empty' | 'ready'>()
@@ -104,7 +105,12 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
 
   return <dialog className="wide model-settings" ref={dialog} onCancel={event => writing ? event.preventDefault() : close()} aria-label="模型设置">
     <form onSubmit={submit} onChange={() => setFeedback(undefined)} key={kind}>
-      <div className="row"><h2>模型设置</h2>
+      <div className="row">
+        <div className="row">
+          <h2>模型设置</h2>
+          <button type="button" className="quiet" aria-label="发送范围" title="发送范围" aria-expanded={showScope}
+            onClick={() => setShowScope(value => !value)}><Info size={16} /></button>
+        </div>
         <div className="model-tabs" role="group" aria-label="服务类型">
           {(['text', 'speech'] as const).map(value =>
             <button key={value} type="button" disabled={busy} aria-pressed={kind === value} onClick={() => {
@@ -116,6 +122,8 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
             }}>{value === 'text' ? '文本' : '语音'}</button>)}
         </div>
       </div>
+      {showScope && <p>{kind === 'text' ? '批改时发送卡片正反面和你的回答。测试连接只发送测试消息。'
+        : '转写时将录音发送至所填的 API 地址。'}</p>}
       {config && <fieldset className="contents" disabled={busy}>
         <label className="dialog-field">API 地址<input type="url" required name="base" placeholder="https://api.openai.com/v1" defaultValue={config.base} /></label>
         <label className="dialog-field">模型名称<input name="model" required defaultValue={config.model} /></label>
@@ -147,8 +155,6 @@ export function SettingsDialog({ initial, close }: { initial: Kind; close: () =>
           <input type="checkbox" name="stream" defaultChecked={config.stream !== false} />
           流式输出
         </label>}
-        <small>{kind === 'text' ? '提交批改会发送卡片正反面和你的回答。测试连接只发送测试消息。' :
-          '结束录音后，将音频发送至此地址转写。'}</small>
       </fieldset>}
       {!config && !feedback && <p className="probe-status quiet" role="status">正在读取模型设置…</p>}
       {feedback && <SettingsFeedback state={feedback} />}

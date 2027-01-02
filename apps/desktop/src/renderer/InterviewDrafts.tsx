@@ -50,11 +50,7 @@ export function InterviewDrafts({ session, ui, disabled, dirty }: Props) {
   }
 
   return <div className="drafts grid gap-3">
-    <div className="row">
-      <small>第 {batchReport.version} 版复盘 · 待审核 {pending.length} 张</small>
-      {editable && !!pending.length && <button disabled={disabled} onClick={() => setCreating(true)}>新建分类</button>}
-      {creating && <DeckDialog preserveStudy close={() => setCreating(false)} />}
-    </div>
+    {creating && <DeckDialog preserveStudy close={() => setCreating(false)} />}
     {batch.emptyReason && <p>{batch.emptyReason}</p>}
     {batch.drafts.map(draft => {
       const { id, revision } = draft
@@ -80,9 +76,9 @@ export function InterviewDrafts({ session, ui, disabled, dirty }: Props) {
           <button className="quiet" disabled={disabled || !!edit}
             onClick={() => ui.command({ action: 'reject', id, revision })}>拒绝这张</button>
         </div>
-        <p className="quiet text-sm">{draft.reason}</p>
         <details>
-          <summary className="quiet">核对原答和第 {batchReport.version} 版复盘</summary>
+          <summary className="quiet">制卡依据{session.reports.length > 1 && ' · 第 ' + batchReport.version + ' 版复盘'}</summary>
+          <p>{draft.reason}</p>
           <InterviewRecord sessionId={sessionId} interviewId={session.interviewId} items={batchReport.items}
             turns={session.turns.filter(turn => draft.turnIds.includes(turn.turnId))} />
         </details>
@@ -96,16 +92,17 @@ export function InterviewDrafts({ session, ui, disabled, dirty }: Props) {
           {decks.map(deck => <option value={deck.id} key={deck.id}>{deck.name}</option>)}
         </select></label>
         {edit ? <>
-          <small>{edit.revision !== revision ? '草稿已更新，请先复制本地修改，放弃修改后再核对。' : '保存修改后会重新查重。'}</small>
+          {edit.revision !== revision && <p role="alert">草稿已更新，请先复制本地修改，放弃修改后再核对。</p>}
           <footer><button disabled={disabled} onClick={() => update(id)}>放弃修改</button>
             <button className="outline-btn" onClick={() => save(id, edit)}
               disabled={disabled || !validDeck || !front.trim() || !back.trim() || edit.revision !== revision}>保存修改</button>
           </footer>
-        </> : !!draft.duplicates.length && <small>正面与「{draft.duplicates.join('」「')}」中的卡片或草稿重复，默认不入库。</small>}
+        </> : !!draft.duplicates.length && <p>正面与「{draft.duplicates.join('」「')}」中的卡片或草稿重复。</p>}
       </section>
     })}
     {!!pending.length && editable && <footer className="project-footer">
-      <small>{hasChanges ? '请先保存或放弃修改。' : '未勾选的草稿会保留。'}</small>
+      <button disabled={disabled} onClick={() => setCreating(true)}>新建分类</button>
+      {hasChanges && <small>请先保存或放弃修改。</small>}
       <button className="primary" disabled={disabled || hasChanges || !selected.length ||
         selected.some(item => !decks.some(deck => deck.id === item.deckId))}
         onClick={() => ui.command({ action: 'accept', batchId: batch.id, items: selected.map(item => ({

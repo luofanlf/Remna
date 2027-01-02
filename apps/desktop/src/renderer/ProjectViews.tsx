@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Folder, FolderGit2, FolderOpen, Layers, MessageCircle, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, Folder, FolderGit2, Layers, MessageCircle, Plus } from 'lucide-react'
 import type { InterviewProject, InterviewQuery, InterviewSummary, SaveInterviewProject } from '../shared/interview'
 import type { WorkspaceSelection } from '../shared/library'
 import type { SessionRow } from './interview-tree'
@@ -88,8 +88,9 @@ export function Overview({ project, sessions, go, disabled }: Views & {
     {!sessions.length ? <p className="quiet">还没有会话</p>
       : <div className="session-list" role="group" aria-label={`项目会话，共 ${sessions.length} 个`}>
         {sessions.map(row => <button key={row.id} disabled={disabled} onClick={() => openSession(go, row)}>
-          <span className="min-w-0 grow"><strong className="block truncate">{row.title}</strong>
-            <small>{row.latest.imported ? '导入问答' : row.rounds.length + ' 场面试'}</small></span>
+          <strong className="grow truncate">{row.title}</strong>
+          {row.latest.imported ? <span className="session-status">导入问答</span>
+            : row.rounds.length > 1 && <span className="session-status">{row.rounds.length} 场面试</span>}
           <small>{new Date(row.latest.createdAt).toLocaleDateString()}</small>
           <span className="session-status">{phases[row.latest.phase]}</span>
           <ChevronRight />
@@ -98,12 +99,12 @@ export function Overview({ project, sessions, go, disabled }: Views & {
     <details key={id} open={!sessions.length}>
       <summary>出题来源</summary>
       <div className="project-sources">
-        <div><FolderGit2 /><div className="grow">本地代码仓库
-          <small className="block">{workspaceName ? workspaceName + ' · 只读' : '尚未关联'}</small>
-        </div><button disabled={disabled} onClick={settings}>{workspaceName ? '更换' : '关联'}</button></div>
-        <div><Layers /><div className="grow">卡片分类
-          <small className="block">{source ? source.name + ' · ' + source.total + ' 张' : sourceDeckId ? '原分类已删除' : '尚未关联'}</small>
-        </div><button disabled={disabled} onClick={settings}>{source ? '更换' : '关联'}</button></div>
+        <div><FolderGit2 /><span className="grow">本地代码仓库</span>
+          {workspaceName && <span>{workspaceName} · 只读</span>}
+          <button disabled={disabled} onClick={settings}>{workspaceName ? '更换' : '关联'}</button></div>
+        <div><Layers /><span className="grow">卡片分类</span>
+          {source ? <span>{source.name} · {source.total} 张</span> : sourceDeckId && <span>原分类已删除</span>}
+          <button disabled={disabled} onClick={settings}>{source ? '更换' : '关联'}</button></div>
       </div>
     </details>
   </>
@@ -132,8 +133,9 @@ export function ProjectSettings({ project, directory, disabled, save, cancel, re
   const { workspace, pick, release } = directory
   const folder = workspace?.name ?? (!unlink && project?.workspaceName)
   const missing = !!source && !decks.some(deck => deck.id === source)
-  const changed = name !== (project?.name ?? '') || source !== (project?.sourceDeckId ?? '') || !!workspace ||
+  const sourcesChanged = source !== (project?.sourceDeckId ?? '') || !!workspace ||
     (unlink && !!project?.workspaceName)
+  const changed = name !== (project?.name ?? '') || sourcesChanged
   useEffect(() => {
     dirty(changed)
     return () => dirty(false)
@@ -148,34 +150,32 @@ export function ProjectSettings({ project, directory, disabled, save, cancel, re
     })
   }
   return <>
-    <div><h1>{project ? '项目设置' : '新建面试项目'}</h1>
-      <small>{project ? '关联变更仅用于新会话。已有会话沿用创建时的出题来源。' : '为同一主题建立多个会话。仅导入已有问答时可不关联来源。'}</small>
-    </div>
+    <h1>{project ? '项目设置' : '新建面试项目'}</h1>
     <fieldset className="grid gap-5" disabled={disabled || deleting}>
-      <label>项目名称<input value={name} onChange={event => setName(event.target.value)}
-        maxLength={80} placeholder="例如，后端面试" /></label>
-      <div className="grid gap-2">
+      <label className="source-field">
+        <span className="source-heading"><Folder />项目名称</span>
+        <input value={name} onChange={event => setName(event.target.value)} maxLength={80} placeholder="例如，后端面试" />
+      </label>
+      <div className="source-field">
         <span className="source-heading"><FolderGit2 />本地代码仓库</span>
-        <div className="row project-note">
-          <span>{folder ? '只读目录 · ' + folder : '尚未关联'}</span>
-          {folder ? <button className="outline-btn shrink-0" onClick={async () => {
+        {folder ? <div className="row">
+          <span>只读目录 · {folder}</span>
+          <button className="outline-btn shrink-0" onClick={async () => {
             if (workspace) await release()
             setUnlink(true)
           }}>解除关联</button>
-            : <button className="outline-btn shrink-0" onClick={pick}><FolderOpen />选择文件夹</button>}
-        </div>
-        <small>只保存目录标识。开始或恢复面试前需确认只读范围。</small>
+        </div> : <button className="outline-btn justify-self-start" onClick={pick}>选择文件夹</button>}
       </div>
-      <label>
+      <label className="source-field">
         <span className="source-heading"><Layers />卡片分类</span>
         <select aria-label="关联卡片分类" value={source} onChange={event => setSource(event.target.value)}>
-          <option value="">不关联卡片分类</option>
+          <option value="">不关联</option>
           {missing && <option disabled value={source}>原分类已删除，请重新选择</option>}
           {decks.map(deck => <option key={deck.id} value={deck.id}>{deck.name}</option>)}
         </select>
-        <small>仅参考分类内的卡片出题。复盘生成的草稿需确认后才会加入卡库。</small>
       </label>
       <footer>
+        {project && project.sessionCount > 0 && sourcesChanged && <span className="mr-auto">关联变更仅用于新会话</span>}
         {project && !project.sessionCount && <button className="danger" onClick={() => setDeleting(true)}>删除项目</button>}
         {cancel && <button onClick={cancel}>取消</button>}
         <button className="primary" disabled={!name.trim() || missing || (project && !changed)} onClick={submit}>

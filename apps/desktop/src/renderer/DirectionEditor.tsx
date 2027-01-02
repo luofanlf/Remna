@@ -48,15 +48,16 @@ export function DirectionEditor({ completed, started, prepared, onEditing, ...ta
     }
   }
 
-  if (!message && (!state || (!interview && !state.active && !state.nextSection))) return null
+  if (!message && (!state || (!state.active && !state.nextSection))) return null
+  const canAdjust = !!state?.nextSection && edit === undefined
   return <div className="grid gap-2">
     {state && <>
-      <div className="row">
-        {(interview || state.active) && <small className="wrap-anywhere">{interview ? '当前方向' : '当前要求'} · {state.active || '默认'}</small>}
-        {state.nextSection && edit === undefined && <button className="outline-btn shrink-0 ml-auto"
+      {(state.active || canAdjust) && <div className="row">
+        {state.active && <small className="wrap-anywhere">{interview ? '当前方向' : '当前要求'} · {state.active}</small>}
+        {canAdjust && <button className="outline-btn shrink-0 ml-auto"
           disabled={sending} onClick={() => setEdit(state.pending ?? state.active)}>调整方向</button>}
-      </div>
-      {state.nextSection === null ? interview && <small>最后一题已开始，本场无法再调整方向。</small> : <>
+      </div>}
+      {state.nextSection !== null && <>
         {state.pending !== null && <div className="row">
           <small role="status" className="wrap-anywhere">从第 {state.nextSection} {interview ? '题' : '段'}起使用新要求 · {state.pending || '默认'}
             {interview && <span className="block">暂停或关闭会清除未生效的调整。</span>}</small>
@@ -65,13 +66,10 @@ export function DirectionEditor({ completed, started, prepared, onEditing, ...ta
         {edit !== undefined && <>
           <label>后续出题要求<input maxLength={500} autoFocus placeholder="留空恢复默认要求" disabled={sending}
             value={edit} onChange={event => setEdit(event.target.value)} /></label>
-          <div className="row">
-            <small>{interview ? '只影响后续提问，不会作为回答提交' : '当前段和已保存的草稿不变'}</small>
-            <div className="row">
-              <button disabled={sending} onClick={() => setEdit(undefined)}>取消修改</button>
-              <button className="primary" disabled={sending} onClick={() => submit(edit.trim())}>确认调整</button>
-            </div>
-          </div>
+          <footer>
+            <button disabled={sending} onClick={() => setEdit(undefined)}>取消修改</button>
+            <button className="primary" disabled={sending} onClick={() => submit(edit.trim())}>确认调整</button>
+          </footer>
         </>}
       </>}
     </>}

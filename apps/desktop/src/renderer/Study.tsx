@@ -70,8 +70,6 @@ export function Study({ visible, cards, selected, edit, editDeck, navigation }: 
   const turning = !!turn
   const [showHint, setShowHint] = useState(needsTurnHint)
   const [opening, setOpening] = useState(false)
-  const [setup, setSetup] = useState<Kind | null>(null)
-  const prompt = useRef<HTMLDialogElement>(null)
   const [recording, setRecording] = useState(false)
   const [response, setResponse] = useState('')
   const [result, setResult] = useState<Grading>()
@@ -82,7 +80,8 @@ export function Study({ visible, cards, selected, edit, editDeck, navigation }: 
   const backend = useView(state => state.backend)
   const speech = useService('speech', !settingsOpen && backend === 'ready')
   const text = useService('text', !settingsOpen && backend === 'ready')
-  const issue = speech === 'failed' || text === 'failed' ? 'failed' : 'missing'
+  const speechFailed = speech === 'failed'
+  const textFailed = text === 'failed'
   useEffect(() => {
     if (backend !== 'ready' && preview && !busy) {
       setPreview(undefined)
@@ -92,9 +91,6 @@ export function Study({ visible, cards, selected, edit, editDeck, navigation }: 
       setError('复习预览已失效，连接恢复后请重新翻面')
     }
   }, [backend, preview, busy])
-  useEffect(() => {
-    if (setup) prompt.current?.showModal()
-  }, [setup])
   const active = useRef<string | null>(null)
   function cancelGrade() {
     if (active.current) void window.remna.cancelTask(active.current).catch(() => {})
@@ -280,34 +276,18 @@ export function Study({ visible, cards, selected, edit, editDeck, navigation }: 
             {visible && speech === 'ready' ? <VoiceInput disabled={opening || unavailable} setBusy={setRecording}
               append={text => setResponse(previous => previous ? previous + ' ' + text : text)} />
               : <button className="mic" aria-label="语音输入" title="语音输入" disabled={speech !== 'missing' || opening}
-                onClick={() => setSetup('speech')}><Mic /></button>}
-            <button className="primary" disabled={!text || text === 'failed' || opening || recording || (text === 'ready' && (!response.trim() || response.length > 20000))}
-              onClick={() => text === 'ready' ? void submit() : setSetup('text')}>AI 批改</button>
+                onClick={() => useView.setState({ settingsOpen: 'speech' })}><Mic /></button>}
+            <button className="primary" disabled={!text || textFailed || opening || recording || (text === 'ready' && (!response.trim() || response.length > 20000))}
+              onClick={() => text === 'ready' ? void submit() : useView.setState({ settingsOpen: 'text' })}>AI 批改</button>
           </div>}
         </div>
-        {(speech === issue || text === issue) && <div className="model-hint">
-          <small role={issue === 'failed' ? 'status' : undefined}>
-            {speech === issue && text === issue ? '语音与批改' : speech === issue ? '语音输入' : 'AI 批改'}
-            {issue === 'failed' ? '设置读取失败' : '尚未配置'}
+        {(speechFailed || textFailed) && <div className="model-hint">
+          <small role="status">
+            {speechFailed && textFailed ? '语音与批改' : speechFailed ? '语音输入' : 'AI 批改'}设置读取失败
           </small>
-          <button onClick={() => useView.setState({ settingsOpen: text === issue ? 'text' : 'speech' })}>去设置</button>
+          <button onClick={() => useView.setState({ settingsOpen: textFailed ? 'text' : 'speech' })}>去设置</button>
         </div>}
       </>}
-      {setup && <dialog ref={prompt} aria-labelledby="setup-title" onCancel={() => setSetup(null)}>
-        <div className="import-pane">
-          <h2 id="setup-title">{setup === 'speech' ? '启用语音输入' : '启用 AI 批改'}</h2>
-          <p>{setup === 'speech'
-            ? '先配置语音转写服务。录音结束后，转写的文字会填入回答框，你可以编辑或直接翻面自评。'
-            : '配置文本模型后，即可用参考答案核对你的回答。也可以点右下角的折角，自己核对。'}</p>
-          <footer>
-            <button onClick={() => setSetup(null)}>稍后</button>
-            <button className="primary" onClick={() => {
-              useView.setState({ settingsOpen: setup })
-              setSetup(null)
-            }}>{setup === 'speech' ? '配置语音服务' : '配置文本模型'}</button>
-          </footer>
-        </div>
-      </dialog>}
       {back && (practice || preview) && <section className="schedule">
         {suggested && <small>AI 建议 · {suggested === 'again' ? '重来' : '良好'}</small>}
         <div className="ratings" role="group" aria-label={practice ? '本次熟练度' : '下次复习'}>

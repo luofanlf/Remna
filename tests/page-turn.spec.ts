@@ -33,8 +33,8 @@ test('书角轻拖回弹，拖动翻面后手动评级，减少动态效果时�
     await expect(button('查看背面')).toHaveCount(0)
     await expect(page.locator('.physical-paper')).toBeVisible()
     await expect(corner).toBeEnabled()
-    // Wait for service status to finish laying out the card before taking pointer coordinates.
-    await expect(page.getByText('语音与批改尚未配置', { exact: false })).toBeVisible()
+    await expect(button('语音输入')).toBeEnabled()
+    await expect(button('AI 批改')).toBeEnabled()
     await shot('first-turn')
     await corner.hover()
     await shot('rest')

@@ -15,7 +15,7 @@ const point = '快照的时效性'
 const front = '仅靠定时快照，断电会损失哪些写入？'
 const back = '上次成功快照之后的写入可能丢失。'
 
-test('仅关联分类的会话在最后一张卡删除后不再出题，补卡后可以恢复', async () => {
+test('仅关联分类的会话在最后一张卡删除后不再出题，补卡后可以恢复', async ({}, info) => {
   const profile = await mkdtemp(join(tmpdir(), 'remna-empty-source-'))
   let requests = 0
   const server = createServer((req, res) => {
@@ -45,6 +45,11 @@ test('仅关联分类的会话在最后一张卡删除后不再出题，补卡�
       await button('保存').click()
       await addCard()
       await button('AI 面试').click()
+      await expect(main.getByRole('heading', { name: '新建面试项目' })).toBeVisible()
+      await expect(main.getByLabel('项目名称')).toBeVisible()
+      await expect(main.locator('.interview-sheet small')).toHaveCount(0)
+      await expect(main).not.toContainText('尚未关联')
+      await page.screenshot({ path: info.outputPath('project-new.png'), scale: 'css' })
       await main.getByLabel('项目名称').fill('后端专项')
       await main.getByLabel('关联卡片分类').selectOption({ label: '数据库' })
       await button('创建项目').click()
@@ -149,6 +154,9 @@ test('只从关联分类取题，切换项目须重新授权，审核时另选�
       await expect(button('选择文件夹')).toHaveCount(0)
       await main.getByLabel('面试主题').fill(topic)
       await expect(main.getByLabel('目标分类')).toHaveValue('')
+      await expect(main).not.toContainText('首场主题将作为会话名称')
+      await expect(main).toContainText('关联分类的卡片正背面')
+      await main.locator('.interview-sheet').screenshot({ path: info.outputPath('session-new.png'), scale: 'css' })
       expect(requests).toHaveLength(0)
       await button('确认开始面试').click()
       const answer = main.getByLabel('面试回答')

@@ -47,6 +47,13 @@ test('文本模型设置损坏时仍可自评，修复配置后可原地重新�
       await expect(dialog.getByRole('status')).toHaveCount(0)
       await expect(button('重新读取')).toHaveCount(0)
       await expect(button('保存')).toBeEnabled()
+      await expect(dialog).not.toContainText('测试消息')
+      await button('发送范围').click()
+      await expect(dialog).toContainText('测试连接只发送测试消息')
+      await button('语音').click()
+      await expect(dialog).toContainText('转写时将录音发送')
+      await button('发送范围').click()
+      await expect(dialog).not.toContainText('转写时将录音发送')
     } finally { await app.close() }
   } finally { await rm(folder, { recursive: true, force: true }) }
 })

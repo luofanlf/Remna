@@ -235,7 +235,6 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await button('保存').click()
           await button('今日复习 1').click()
           await button('语音输入').click()
-          await button('配置语音服务').click()
           await expect(button('语音')).toHaveAttribute('aria-pressed', 'true')
           await page.getByLabel('API 地址').fill(base)
           await page.getByLabel('模型名称').fill('mock-speech')
