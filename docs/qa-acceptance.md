@@ -1,57 +1,75 @@
-# Remna 独立 QA 验收要求 · M8J.5
+# Remna 验证与独立 QA
 
-**本轮要回答两个问题。** 用户在批改、制卡中途取消、断网或重启后，能否继续学习且数据准确？从新 DMG 安装后，真实麦克风、系统钥匙串和所选模型能否配合完成一次复习？
+## 日常自检
 
-产品候选为 `0ca4134`，交付基线见[交付记录](delivery.md)。A、B 组覆盖当前版本，C 组补齐[计划](plan.md)中未完成的真实模型与安装包验收，可并行安排。只做测试、取证和缺陷报告，保留现有测试与历史报告，产品修改另行处理。验收依据见[产品约定](product.md)、[Agent 契约](agent.md)和[后端协议](python-sidecar.md)。
+按[验证分级](../AGENTS.md#预览与验证分级)选择检查。用户要求体验时用 `pnpm dev:preview` 打开 Remna Preview，连续调整后统一验证。自动化默认使用临时资料库和后台窗口，不接管用户的 Preview 或正式版。
 
-## 先校准旧用例
+在仓库根目录按需选择下列命令。仅改文案、样式时查看对应界面即可，文档只核对链接、示例和一致性。
 
-上轮 `e6fbfbf` 的报告覆盖早期迁移。沿用其中的测试思路时，先更新以下预期。
-
-| 旧用例 | 本轮判定依据 |
+| 需要验证 | 示例 |
 | --- | --- |
-| QA-P01、P03、D01 的启动与故障 | 启动时即需要一个 Python 后端。缺失后端或握手不兼容时，应用应安全停止启动。仅外部模型不可用时，仍能离线翻面、自评和加练。 |
-| QA-D02、P07 的通信和工具权限 | Electron 负责窗口和凭据交接。Python 负责存储、模型请求和工具执行。按 v2 检查实例及任务隔离，在本机模拟模型接收端核对外发范围。不要把桌面业务 RPC 当作模型输入。 |
-| QA-P02、P05、P06 的取消和恢复 | 一次应用会话最多自动重启后端一次。恢复后先核对已提交记录，等待用户决定是否继续，不能自动重放模型请求。 |
+| TypeScript 类型 | `pnpm typecheck` |
+| 单个桌面模块 | `pnpm --filter remna test src/main/sidecar/credentials.test.ts` |
+| 单个后端模块 | `python3 -B -m unittest discover -s apps/agent -p test_reviews.py` |
+| 翻页交互 | `pnpm e2e:focus tests/page-turn.spec.ts`，必须指定用例文件 |
+| Preview 隔离与重启 | `pnpm e2e:focus tests/preview.spec.ts` 和 `python3 -B -m unittest discover -s apps/agent -p test_preview_library.py` |
+| 全量后台窗口回归 | `pnpm e2e` |
+| 发布前完整自动化检查 | `pnpm check:release`，包含类型、后端、桌面单测和全量后台窗口回归，不打包 |
 
-## 准备与复跑
+同一轮已通过的检查，在代码、构建、用例、输入和环境均未变化时可复用。专项已覆盖本轮风险时无需追加全量回归。若已经计划完整检查，跳过重复的单项命令。`pnpm test:migration` 包含后端全套和部分桌面测试，完整检查已覆盖这些项目。
 
-按[分支与交付约定](../AGENTS.md#分支与交付)，小改动直接在 `main` 上按影响范围自检，按需独立复验。大型开发提 PR 后，Codex 启动独立 QA 子 Agent。以 PR 最新提交为待测版本，核对相对目标分支的改动，按影响范围选择回归项。报告写明测试 SHA、环境、结果、失败复现步骤和未覆盖项。GitHub Actions 结果单独列出。
+**Preview 专项**　使用两套合成资料库，核对正常模式与预览模式可并行运行，卡片、评级和模型设置互不影响。首次创建预览库时有示例卡，删除后重启不应补回。检查界面热更新时保留预览数据。普通模式及安装版不得自动创建示例。
+
+## 独立复验
+
+按[分支与交付约定](../AGENTS.md#分支与交付)，小改动直接在 `main` 上自检。创建 PR 后由独立 QA 子 Agent 核对基线和最新提交，按差异复跑相关用例，后续提交仅复验受影响范围。QA 只做测试、取证和缺陷报告，写明 SHA、环境、结果、失败复现步骤和未覆盖项。GitHub Actions 结果单独列出。
 
 启动前先读[项目根目录的后台约定](../AGENTS.md)。自定义 Playwright 配置需将 `REMNA_BACKGROUND=1` 传给所有 Electron 子进程。先核对目标版本，历史候选 `0ca4134` 没有此开关，不能直接在用户桌面运行下方窗口命令。旧版可在隔离的 macOS 图形会话中验收，或经用户同意后做前台专项。新构建结果单列，不能替代旧候选的验收。
+
+## 发布与安装包验收
+
+仅在发布或用户指定验收安装包时执行。打包前按[清理约定](../AGENTS.md#打包与-qa-后自动清理)记录临时路径及设备并安排收尾。构建安装包不代表获准替换用户的正式版。
 
 1. 使用独立检出目录，固定产品提交并记录完整 SHA。两种构建使用同一提交。开发继续推进时保留本轮基线，换候选需重新构建并单列结果。不要覆盖已有安装、镜像或历史证据。
 2. 按 [README](../README.md) 准备 Apple Silicon Mac、开发依赖和打包环境。每组使用独立临时资料库，只清理本组启动的测试实例。故障、恢复和升级只用合成数据或测试库副本。
 3. 模拟服务仅监听本机回环地址。给无关卡片背面、其他文档和测试凭据分别放入不同的合成标记，按外发正文、日志和备份各自的允许范围检查。真实服务只发送获准的非敏感样例。
 
-在候选目录根部执行，保留各命令的退出码和脱敏摘要。
+在候选目录根部执行，保留各命令的退出码和脱敏摘要。若完整自动化已通过且满足上述复用条件，直接进入打包。仅复验已有安装包时，从镜像校验开始。
 
 ```sh
 git rev-parse HEAD
 git status -sb
-pnpm typecheck
-pnpm test:migration
-pnpm test
-env -u ELECTRON_RUN_AS_NODE pnpm e2e
+env -u ELECTRON_RUN_AS_NODE -u REMNA_PACKAGED REMNA_BACKGROUND=1 pnpm check:release
 pnpm dmg
 DMG="$PWD/apps/desktop/release/Remna-0.1.0-arm64.dmg"
-hdiutil verify "$DMG"
 shasum -a 256 "$DMG"
 ```
 
-将镜像内的应用复制到新建的仓库外测试目录，卸载镜像。把下方 `APP` 改成实际副本路径，然后运行安装版回归。
+`pnpm dmg` 已执行 `hdiutil verify`，若复用已有镜像则单独执行 `hdiutil verify "$DMG"`。将镜像内的应用复制到新建的仓库外测试目录，卸载镜像。把下方 `APP` 改成实际副本路径，然后运行安装版回归。
 
 ```sh
 APP="/tmp/Remna QA/Remna.app"
 codesign --verify --deep --strict "$APP"
-env -u ELECTRON_RUN_AS_NODE REMNA_PACKAGED="$APP/Contents/MacOS/Remna" pnpm exec playwright test
+env -u ELECTRON_RUN_AS_NODE REMNA_BACKGROUND=1 REMNA_PACKAGED="$APP/Contents/MacOS/Remna" pnpm exec playwright test
 ```
 
-`pnpm test:migration` 已包含 Python 全套和部分桌面用例。分套报告，重叠用例不累加。官方窗口回归使用模拟钥匙串、合成音频和本机服务。C 组需另外手测。当前包为本机临时签名，Developer ID 和 Apple 公证不在本轮范围。
+开发版与安装版运行环境不同，分别记录结果。窗口回归使用模拟钥匙串、合成音频和本机服务。C 组需另行授权手测。当前包为本机临时签名，Developer ID 和 Apple 公证不在本轮范围。
 
-## A 组 · 必测学习路径
+## 历史基线与专项选择
 
-准备 Redis、MySQL 两类各两张卡，每类一张到期、一张明天到期。用[产品验收剧本](product.md)和[调度样例](../tests/fixtures/m7/fsrs.json)固定时间。每个用例从已知状态开始。开发版、安装副本分别验证主流程，底层故障可用自动化注入。
+以下按场景选用。M8J.5 的候选为 `0ca4134`，仅作[历史对照](delivery.md)。A 组覆盖学习主流程，B 组覆盖 Agent 与流式输出，C 组对应[计划](plan.md)中第 13、20 项。后续里程碑按改动选择本文末尾的专项。验收依据见[产品约定](product.md)、[Agent 契约](agent.md)和[后端协议](python-sidecar.md)。
+
+沿用 `e6fbfbf` 早期迁移报告中的用例时，先更新以下预期。
+
+| 旧用例 | 当前判定依据 |
+| --- | --- |
+| QA-P01、P03、D01 的启动与故障 | 启动时即需要一个 Python 后端。缺失后端或握手不兼容时，应用应安全停止启动。仅外部模型不可用时，仍能离线翻面、自评和加练。 |
+| QA-D02、P07 的通信和工具权限 | Electron 负责窗口和凭据交接。Python 负责存储、模型请求和工具执行。按 v2 检查实例及任务隔离，在本机模拟模型接收端核对外发范围。不要把桌面业务 RPC 当作模型输入。 |
+| QA-P02、P05、P06 的取消和恢复 | 一次应用会话最多自动重启后端一次。恢复后先核对已提交记录，等待用户决定是否继续，不能自动重放模型请求。 |
+
+## A 组 · 学习路径
+
+准备 Redis、MySQL 两类各两张卡，每类一张到期、一张明天到期。用[产品验收剧本](product.md)和[调度样例](../tests/fixtures/m7/fsrs.json)固定时间。每个用例从已知状态开始。发布验收时开发版、安装副本分别验证主流程，底层故障可用自动化注入。
 
 | 编号 | 操作 | 通过条件 |
 | --- | --- | --- |
@@ -83,7 +101,7 @@ env -u ELECTRON_RUN_AS_NODE REMNA_PACKAGED="$APP/Contents/MacOS/Remna" pnpm exec
 
 ## 可选的真实文本回归
 
-只测真实模型批改与制卡时，按[一次性配置说明](../README.md#真实文本模型测试)运行 `pnpm test:live`。记录同义回答判定、是否观察到预览、草稿及引用校验、请求尝试次数和退出码。此命令不打开桌面，不测试断网自评、麦克风、转写或应用本身的凭据恢复，不能单独勾选计划第 13、20 项。
+用户明确要求真实模型批改与制卡时，按[一次性配置说明](../README.md#真实文本模型测试)运行一次 `pnpm test:live`，可能计费，不自动重试。记录同义回答判定、是否观察到预览、草稿及引用校验、请求尝试次数和退出码。此命令不打开桌面，不测试断网自评、麦克风、转写或应用本身的凭据恢复，不能单独勾选计划第 13、20 项。
 
 ## C 组 · 真机专项，单独给结论
 
@@ -111,6 +129,8 @@ env -u ELECTRON_RUN_AS_NODE REMNA_BACKGROUND=0 "$APP/Contents/MacOS/Remna" --use
 没有可用凭据、麦克风、钥匙串或服务授权时，逐项记为「受阻」并说明缺少条件。不要拿模拟结果勾选[计划](plan.md)里的第 13、20 项。
 
 ## 报告与判定
+
+日常自检只需说明所选检查、结果和未验证项。发布或专项验收使用以下模板，按实际范围填写。
 
 - 分开写明「当前功能回归」「真实模型与转写」「安装与系统权限」三项结论。每项仅在相关用例均通过时标为通过。任一失败列明影响，未跑或受阻的范围保留未验收。历史通过记录只供对照。
 - 优先上报数据丢失、越权外发、密钥泄露、未确认写入、重复计费请求或无法启动。出现数据或隐私风险时暂停受影响场景，保留脱敏证据。偶发失败保留首次记录、复跑次数及复现率。
@@ -169,6 +189,6 @@ env -u ELECTRON_RUN_AS_NODE REMNA_BACKGROUND=0 "$APP/Contents/MacOS/Remna" --use
 
 **M12 复跑。** [多场与压缩专项](../apps/agent/test_compaction.py)覆盖原答、预算、模型精简、取消和清理。[迁移回归](../apps/agent/test_storage.py)覆盖 v8 升级与回滚。下方桌面用例还验证同会话再练、选择旧考点、切场不残留、清摘要和同目录新会话。
 
-**M11 复跑。** [后台端到端](../tests/interview.spec.ts)使用隔离资料库、临时项目与回环 SSE 服务，贯穿暂停重启、追问、复盘、选点、草稿确认和卡背回查。可运行 `REMNA_BACKGROUND=1 pnpm e2e tests/interview.spec.ts`。后端的[业务回归](../apps/agent/test_interviews.py)和[升级回滚](../apps/agent/test_storage.py)随 `pnpm test:backend` 执行。模拟回答验证请求范围、校验规则和状态变化，无法证明实际模型判断准确。
+**M11 复跑。** [后台端到端](../tests/interview.spec.ts)使用隔离资料库、临时项目与回环 SSE 服务，贯穿暂停重启、追问、复盘、选点、草稿确认和卡背回查。可运行 `pnpm e2e:focus tests/interview.spec.ts`。后端的[业务回归](../apps/agent/test_interviews.py)和[升级回滚](../apps/agent/test_storage.py)随 `pnpm test:backend` 执行。模拟回答验证请求范围、校验规则和状态变化，无法证明实际模型判断准确。
 
 **随功能复验。** 独立 QA 子 Agent 对开发者自检过的同一提交复验差异和受影响入口，单列 CI 与本机复验结果。优先使用临时目录、模拟模型和隐藏窗口。用熟悉的项目核对追问价值和隔日回忆属于自愿体验反馈，不能用自动测试代填。

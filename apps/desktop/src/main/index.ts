@@ -1,11 +1,14 @@
 import { app, BrowserWindow, dialog, safeStorage } from 'electron'
-import { join } from 'node:path'
+import { lstatSync, mkdirSync } from 'node:fs'
+import { basename, isAbsolute, join } from 'node:path'
 import { registerBackend } from './library-ipc'
 import { BackendRpcError, startBackend } from './sidecar/backend'
 import { backendSession } from './sidecar/session'
 import { agentCommand } from './sidecar/transport'
 
-app.setName('Remna')
+const preview = !app.isPackaged && process.env.REMNA_PREVIEW === '1'
+const previewName = 'Remna Preview'
+app.setName(preview ? previewName : 'Remna')
 
 // Independent QA suites may use their own Playwright config.
 const isolatedWorker = process.env.TEST_WORKER_INDEX !== undefined && app.commandLine.hasSwitch('user-data-dir')
@@ -14,6 +17,16 @@ const background = process.env.REMNA_BACKGROUND === '1' ||
 if (background && process.platform === 'darwin') app.setActivationPolicy('accessory')
 
 async function start() {
+  // Pick a separate lock, Chromium storage and backend before any window or session exists.
+  if (preview) {
+    const profile = background ? app.commandLine.getSwitchValue('user-data-dir')
+      : join(app.getPath('appData'), previewName)
+    if (!isAbsolute(profile) || basename(profile) !== previewName) throw new Error('Invalid preview profile')
+    mkdirSync(profile, { recursive: true, mode: 0o700 })
+    if (!lstatSync(profile).isDirectory()) throw new Error('Invalid preview directory')
+    app.setPath('userData', profile)
+    app.setPath('sessionData', profile)
+  }
   if (!app.requestSingleInstanceLock()) return app.quit()
   await app.whenReady()
   if (process.platform === 'darwin') {
@@ -22,7 +35,7 @@ async function start() {
   }
   const dir = app.getPath('userData')
   const window = new BrowserWindow({
-    title: 'Remna',
+    title: app.getName(),
     width: 1080,
     height: 760,
     minWidth: 640,
@@ -54,6 +67,7 @@ async function start() {
   })
 
   const command = agentCommand(app.isPackaged, app.isPackaged ? process.resourcesPath : app.getAppPath())
+  if (preview) command.args.push('--preview')
   const backend = backendSession(() => startBackend(command, dir, 120_000, safeStorage), state => {
     if (!contents.isDestroyed()) contents.send('backend:state', state)
   })
@@ -66,8 +80,8 @@ async function start() {
   registerBackend(window, session, dir)
   if (!background) window.once('ready-to-show', () => window.show())
   const devUrl = process.env.ELECTRON_RENDERER_URL
-  if (!app.isPackaged && devUrl) await window.loadURL(devUrl)
-  else await window.loadFile(join(__dirname, '../renderer/index.html'))
+  if (!app.isPackaged && devUrl) await window.loadURL(devUrl + (preview ? '#preview' : ''))
+  else await window.loadFile(join(__dirname, '../renderer/index.html'), preview ? { hash: 'preview' } : {})
 }
 
 start().catch(error => {

@@ -139,7 +139,7 @@ def handoff(path):
 
 
 class Store:
-    def __init__(self, root):
+    def __init__(self, root, *, seed=None):
         self.root = root
         path = root / "remna.sqlite"
         marker = root / "backend-v2.ready"
@@ -163,9 +163,13 @@ class Store:
         check(stat.S_ISDIR(mode) and not mode & 0o077)
         if fresh:
             with atomic_file(path) as temp:
-                with closing(connect(Path(temp.name), "rw")) as db, transaction(db):
-                    migrate(db, 0)
-                    verify(db, len(MIGRATIONS))
+                with closing(connect(Path(temp.name), "rw")) as db:
+                    with transaction(db):
+                        migrate(db, 0)
+                        verify(db, len(MIGRATIONS))
+                    # Library writes own their transactions. Publish only the complete database.
+                    if seed is not None:
+                        seed(db)
         else:
             # backend-v2.ready identifies the runtime, not the current SQLite schema.
             upgrade = not ready
