@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { Paper } from './Paper'
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -7,7 +8,7 @@ const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matc
 function fold(width: number, height: number, progress: number) {
   const angle = Math.PI / 4 - 0.63 * Math.sin(progress * Math.PI / 2)
   const x = Math.cos(angle), y = Math.sin(angle)
-  const depth = 20 + progress * (width * x + height * y)
+  const depth = 31 + progress * (width * x + height * y)
   const cx = width - depth * x, cy = height - depth * y
   const reach = width + height
   const dx = y * reach, dy = -x * reach
@@ -16,7 +17,6 @@ function fold(width: number, height: number, progress: number) {
   const offset = 2 * (cx * x + cy * y)
   const reflection = `matrix(${a} ${b} ${b} ${-a} ${offset * x} ${offset * y})`
   const radius = Math.min(depth, 14 + 0.2 * depth, 115)
-  const light = { x1: cx, y1: cy, x2: cx - radius * x, y2: cy - radius * y }
   // Give the two lifted edges a shallow bow, strongest at the free corner.
   const right = Math.max(0, height - depth / y)
   const bottom = Math.max(0, width - depth / x)
@@ -25,18 +25,19 @@ function fold(width: number, height: number, progress: number) {
     Q ${width - bend} ${(right + height) / 2} ${width} ${height - 7}
     Q ${width} ${height} ${width - 7} ${height}
     Q ${(bottom + width) / 2} ${height - bend} ${bottom} ${height} H 0 Z`
-  return { edge, reflection, light, radius, flap }
+  return { edge, reflection, flap }
 }
 
 interface Props {
   children: ReactNode
   disabled: boolean
+  showHint: boolean
   turning: boolean
   reveal: () => void
   finish: () => void
 }
 
-export function PageTurn({ children, disabled, turning, reveal, finish }: Props) {
+export function PageTurn({ children, disabled, showHint, turning, reveal, finish }: Props) {
   const id = useId()
   const page = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -52,6 +53,11 @@ export function PageTurn({ children, disabled, turning, reveal, finish }: Props)
 
   function animate(target: number, duration: number) {
     cancelAnimationFrame(frame.current)
+    if (reduced()) {
+      draw(target)
+      if (target === 1) finish()
+      return
+    }
     const from = position.current
     const start = performance.now()
     const tick = (now: number) => {
@@ -81,10 +87,20 @@ export function PageTurn({ children, disabled, turning, reveal, finish }: Props)
       if (reduced()) return finish()
       const card = page.current!.parentElement!
       const duration = 420 * (1 - position.current)
-      card.animate([{ height: size.height + 2 + 'px' }, { height: card.offsetHeight + 'px' }],
-        { duration, easing: 'ease-in-out' })
+      const from = { height: size.height + 'px', flex: 'none' }
+      const to = { height: card.offsetHeight + 'px', flex: 'none' }
+      const resize = card.animate([from, to], { duration, easing: 'ease-in-out' })
       animate(1, duration)
-    } else if (disabled) {
+      return () => {
+        resize.cancel()
+        cancelAnimationFrame(frame.current)
+      }
+    }
+  }, [turning])
+
+  useLayoutEffect(() => {
+    if (turning) return
+    if (disabled) {
       drag.current = null
       // Hold the released corner while the answer is loading.
       cancelAnimationFrame(frame.current)
@@ -99,7 +115,7 @@ export function PageTurn({ children, disabled, turning, reveal, finish }: Props)
 
   function move(event: PointerEvent<HTMLButtonElement>) {
     const start = drag.current
-    if (!start || event.pointerId !== start.id || disabled || turning) return
+    if (!start || event.pointerId !== start.id || disabled || turning || !size.width) return
     const dx = start.x - event.clientX, dy = start.y - event.clientY
     if (!start.moved && Math.hypot(dx, dy) < 5) return
     start.moved = true
@@ -119,10 +135,12 @@ export function PageTurn({ children, disabled, turning, reveal, finish }: Props)
   }
 
   const { width, height } = size
-  const { edge, reflection, light, radius, flap } = fold(width, height, amount)
+  const { edge, reflection, flap } = fold(width, height, amount)
   const clip = `url(#${id}-edge)`
+  const pull = amount * width
   return <div ref={page} className="page-turn" inert={turning} aria-hidden={turning}>
     <div className="page-face" style={{ clipPath: width ? clip : undefined }}>
+      <Paper />
       <div className="sheet-content" style={{ transform: `translate(${-amount * 19}px, ${-amount * 6}px) rotate(${-amount * 2}deg)` }}>
         {children}
       </div>
@@ -133,25 +151,31 @@ export function PageTurn({ children, disabled, turning, reveal, finish }: Props)
         <clipPath id={id + '-flap'}>
           <path d={flap} transform={reflection} />
         </clipPath>
-        <linearGradient id={id + '-light'} gradientUnits="userSpaceOnUse" {...light}>
-          <stop stopColor="var(--fold-edge)" />
-          <stop offset=".13" stopColor="var(--fold-mid)" />
-          <stop offset=".48" stopColor="var(--fold-light)" />
-          <stop offset="1" stopColor="var(--fold-shade)" />
-        </linearGradient>
+        <pattern id={id + '-marks'} width="6" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(24)">
+          <path d="M.6 0H1.6L1.2 9H.3ZM4 3v4l-.6-2Z" fill="currentColor" opacity=".44" />
+        </pattern>
       </defs>
-      <g style={{ filter: `drop-shadow(-1px -1px ${Math.min(9, radius * 0.16)}px var(--fold-shadow))` }}>
-        <path d={edge} clipPath={`url(#${id}-flap)`} fill={`url(#${id}-light)`} />
+      <g clipPath={clip} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+        <path d={flap} transform={reflection} className="underleaf" />
+        <path d={flap} transform={reflection} fill={`url(#${id}-marks)`} stroke="none" />
+        <path d={edge} clipPath={`url(#${id}-flap)`} fill="none" />
       </g>
     </svg>
-    {!turning && <button className="page-corner" aria-label="翻开书角" title="点击或向左上拖动翻页"
+    {!turning && <button type="button" className="page-corner" aria-label="翻页" aria-description="点击或向左上方拖动折角，展开答案"
       disabled={disabled} onPointerEnter={() => hover(true)} onPointerLeave={() => hover(false)}
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) hover(true) }}
+      onBlur={() => hover(false)}
       onPointerDown={event => {
-        if (event.button !== 0 || !event.isPrimary) return
+        if (event.button !== 0 || !event.isPrimary || disabled || drag.current) return
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
       }}
       onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
-      onClick={event => { if (event.detail === 0) reveal() }} />}
+      onClick={event => { if (event.detail === 0) reveal() }}>
+      {showHint && <span className="turn-hint" aria-hidden="true" style={{
+        opacity: Math.max(0, 1 - Math.max(0, pull - 9) / 13),
+        transform: `translate(${-Math.min(20, pull) * 1.42}px, ${-Math.min(18, pull) * .6}px) rotate(14deg)`
+      }} />}
+    </button>}
   </div>
 }

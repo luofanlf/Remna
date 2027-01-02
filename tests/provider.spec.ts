@@ -218,6 +218,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await page.getByLabel('背面').fill('原始答案')
           await button('保存').click()
           await page.getByText('RDB', { exact: true }).click()
+          await button('更多操作').click()
           await button('编辑卡片').click()
           await page.getByLabel('背面').fill('数据快照')
           await button('保存').click()
@@ -277,7 +278,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
             await expect(live).toContainText('已答对　快照')
             await expect(page.getByText(/AI 建议/)).toHaveCount(0)
             await expect(page.locator('.ratings')).toHaveCount(0)
-            await expect(button('查看背面')).toBeDisabled()
+            await expect(button('翻页')).toBeDisabled()
           }
           await input.fill('慢响应')
           await button('AI 批改').click()
@@ -391,7 +392,9 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           }), { id: doc.id, card: batch.cards[0] })
           expect(await page.evaluate(async () => (await window.remna.library({ op: 'list' })).cards.length)).toBe(2)
           await page.getByText('快照类型', { exact: true }).click()
-          await button('查看背面').click()
+          // Grading revealed the previous answer automatically without teaching the gesture.
+          await expect(page.locator('.turn-hint')).toBeVisible()
+          await button('翻页').click()
           await expect(page.getByText('编辑后的答案')).toBeVisible()
           await page.locator('summary').click()
           await expect(page.locator('.flash details p')).toHaveText('快照')
@@ -428,9 +431,9 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await button('AI 批改').click()
           await expect(page.getByRole('alert')).toContainText('无法连接模型服务')
           await expect(input).toHaveValue('离线回答')
-          await button('查看背面').click()
+          await button('翻页').click()
           await button('良好').click()
-          await button('查看背面').click()
+          await button('翻页').click()
           await button('困难').click()
           await button('浏览卡片').click()
           await expect(button('今日复习 0')).toBeVisible()
@@ -444,7 +447,7 @@ test('模型重启、异常重试、笔记制卡、语音批改、评级覆盖�
           await button('今日复习 1').click({ timeout: realTime ? 80_000 : 5_000 })
           await expect(page.getByRole('heading', { name: '快照类型' })).toBeVisible()
           if (realTime) {
-            await button('查看背面').click()
+            await button('翻页').click()
             await expect(page.locator('.ratings button')).toHaveCount(4)
           }
         }

@@ -131,22 +131,24 @@ export function DraftList({ source, service, close }: { source: Source; service:
 
   return <>
     {ready && completed < total && <>
-      <label>目标分类<select value={preferred} disabled={running} onChange={e => setPreferred(e.target.value)}>
+      <label className="dialog-field">目标分类<select value={preferred} disabled={running} onChange={e => setPreferred(e.target.value)}>
         <option value="">AI 建议分类</option>
         {library.decks.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
       </select></label>
       {running && started ? <DirectionEditor key={started} taskId={started} documentId={source.id} completed={completed} />
-        : <label>出题要求<input maxLength={500} placeholder="例如，重点考察底层原理" disabled={running}
+        : <label className="dialog-field">出题要求<input maxLength={500} placeholder="例如，重点考察底层原理" disabled={running}
             value={instruction} onChange={e => setInstruction(e.target.value)} /></label>}
-      <small>共 {total} 段，已完成 {completed} 段。{service
-        ? <>生成时向 {service} 发送当前片段、出题要求、分类和匹配的题目摘要。</>
-        : '资料已保存在本机。配置文本模型后即可生成卡片。'}</small>
-      {!service ? <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
-        : running ? <button onClick={() => {
-          if (run.current) void window.remna.cancelTask(run.current).catch(() => setError('停止失败，请核对最新进度'))
-        }}>停止生成</button> : <button className="primary" disabled={saving || backend !== 'ready'} onClick={generate}>
-        {completed ? '继续生成' : '生成卡片'}
-      </button>}
+      <div className="row generation">
+        <small>共 {total} 段，已完成 {completed} 段。{service
+          ? <>生成时向 {service} 发送当前片段、出题要求、分类和匹配的题目摘要。确认草稿后才入库。</>
+          : '资料已保存在本机。配置文本模型后即可生成卡片。'}</small>
+        {!service ? <button className="primary" onClick={() => useView.setState({ settingsOpen: 'text' })}>配置文本模型</button>
+          : running ? <button className="outline-btn" onClick={() => {
+            if (run.current) void window.remna.cancelTask(run.current).catch(() => setError('停止失败，请核对最新进度'))
+          }}>停止生成</button> : <button className="primary" disabled={saving || backend !== 'ready'} onClick={generate}>
+            {completed ? '继续生成' : '生成卡片'}
+          </button>}
+      </div>
     </>}
     {backend === 'ready' && <DraftChecks key={started + ':' + checkRevision} cards={rows}
       target={started ? { taskId: started, documentId: source.id } : undefined}
@@ -154,22 +156,27 @@ export function DraftList({ source, service, close }: { source: Source; service:
       recheck={rows.length && !saving ? () => ({ documentId: source.id,
         cards: rows.map(({ id, front, category }) => ({ id, front, category })) }) : undefined} />}
     {!!rows.length && <>
-      <h2>卡片草稿 · {rows.length}</h2>
+      <h3>卡片草稿 · {rows.length}</h3>
       <div className="drafts">
         {rows.map((row, i) => <section key={row.id}>
           <label className="row justify-start">
             <input type="checkbox" checked={row.selected} onChange={e => update(row.id, { selected: e.target.checked })} />
             卡片 {i + 1} {row.duplicate || row.matched ? '· 已有相同问题，勾选保留副本' : ''}
           </label>
-          <label>分类<input maxLength={60} value={row.category} onChange={e => update(row.id, { category: e.target.value })} /></label>
-          <label>正面<textarea aria-label="正面" maxLength={4000} value={row.front} onChange={e => update(row.id, { front: e.target.value })} /></label>
-          <label>背面<textarea aria-label="背面" maxLength={20000} value={row.back} onChange={e => update(row.id, { back: e.target.value })} /></label>
-          <small>{source.sections[row.section].location}　{row.quote}</small>
+          <label className="dialog-field">分类<input maxLength={60} value={row.category} onChange={e => update(row.id, { category: e.target.value })} /></label>
+          <label className="dialog-field"><span>正面</span><textarea aria-label="正面" maxLength={4000} value={row.front} onChange={e => update(row.id, { front: e.target.value })} /></label>
+          <label className="dialog-field"><span>背面</span><textarea aria-label="背面" maxLength={20000} value={row.back} onChange={e => update(row.id, { back: e.target.value })} /></label>
+          <details>
+            <summary>核对原文 · {source.sections[row.section].location}</summary>
+            <p>{row.quote}</p>
+          </details>
         </section>)}
       </div>
-      <button className="primary" disabled={saving || running || !selected.length || backend !== 'ready'} onClick={accept}>
-        确认入库 {selected.length} 张
-      </button>
+      <footer className="draft-actions">
+        <button className="primary" disabled={saving || running || !selected.length || backend !== 'ready'} onClick={accept}>
+          确认入库 {selected.length} 张
+        </button>
+      </footer>
     </>}
     {completed === total && !rows.length && <small>所有片段已处理，没有待确认的草稿。</small>}
     {error && <p role="alert">{error}</p>}

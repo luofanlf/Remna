@@ -57,7 +57,7 @@ export function DeckDialog({ deck, close, onCreated, preserveStudy }: {
             {targets.map(other => <option key={other.id} value={other.id}>{other.name}</option>)}
           </select>
         </label> : <p>请先新建其他分类，用于接收现有的 {count} 张卡片。</p>)}
-      </> : <label>分类名称<input name="name" autoFocus maxLength={60} required defaultValue={deck?.name} /></label>}
+      </> : <label className="dialog-field">分类名称<input name="name" autoFocus maxLength={60} required defaultValue={deck?.name} /></label>}
       {error && <p role="alert">{error}</p>}
       <footer>
         {deck && !deleting && <button type="button" className="danger" onClick={() => {

@@ -51,7 +51,7 @@ test('单实例后端崩溃只重启一次，输入保留，重启后旧预览�
     await expect(input).toHaveValue('未保存回答')
     await expect(page.evaluate(token =>
       window.remna.library({ op: 'rate', grade: 3, attempt: token }), attempt)).rejects.toThrow()
-    await page.getByRole('button', { name: '查看背面', exact: true }).click()
+    await page.getByRole('button', { name: '翻页', exact: true }).click()
     await expect(page.getByText('重启答案', { exact: true })).toBeVisible()
     const [second] = children()
     expect(second).toBeTruthy()

@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ClipboardCheck, FolderGit2, Layers, LoaderCircle, MessagesSquare, Sparkles } from 'lucide-react'
+import { ArrowLeft, FolderGit2, Layers, LoaderCircle, Mic } from 'lucide-react'
 import { Access, type Consent, type Controls } from './InterviewStart'
 import type { Interview, InterviewSummary, Turn } from '../shared/interview'
 import { useView } from './store'
 import { DirectionEditor } from './DirectionEditor'
 import { InterviewReport } from './InterviewReport'
 import { VoiceInput } from './VoiceInput'
-import './interview.css'
 
 interface Props extends Consent, Controls {
   rounds: InterviewSummary[]
@@ -82,27 +81,22 @@ function InterviewVoice({ setBusy, append }: {
     return () => { active = false }
   }, [settings])
   if (settings || service === undefined) return null
-  if (!service) return <div className="row setup-note">
-    <small>可以直接打字，也可配置语音输入。</small>
-    <button onClick={() => useView.setState({ settingsOpen: 'speech' })}>配置语音服务</button>
-  </div>
-  return <div>
-    <VoiceInput disabled={false} explicitUpload setBusy={setBusy} append={append} />
-    <small>转写时录音将发给 {service}。每次最多 5 分钟，文字可编辑，提交后才记入面试。</small>
-  </div>
+  return <>
+    <div className="answer-tools">
+      {service ? <VoiceInput disabled={false} explicitUpload setBusy={setBusy} append={append} />
+        : <button className="mic" aria-label="配置语音服务" title="配置语音服务"
+          onClick={() => useView.setState({ settingsOpen: 'speech' })}><Mic /></button>}
+    </div>
+    {service && <small>转写时录音将发给 {service}。每次最多 5 分钟，文字可编辑，提交后才记入面试。</small>}
+  </>
 }
 
 function Conversation({ turns }: { turns: Turn[] }) {
   return <div className="interview-thread">
     {turns.map((turn, index) => <section key={turn.turnId}>
-      <div className="interview-message">
-        <span className="interviewer"><Sparkles size={16} /></span>
-        <div>
-          <div className="toolbar"><strong>AI 面试官</strong>
-            <small>第 {index + 1} 题{turn.parentTurnId && ' · 追问'}{turn.direction && ' · ' + turn.direction}</small>
-          </div>
-          <p>{turn.question}</p>
-        </div>
+      <div className="interview-message" role="group" aria-label="AI 面试官">
+        <small>第 {index + 1} 题{turn.parentTurnId && ' · 追问'}{turn.direction && ' · ' + turn.direction}</small>
+        <p>{turn.question}</p>
       </div>
       {turn.answer && <p className="interview-bubble">{turn.answer}</p>}
       {turn.skipped && <small className="block text-right">已跳过</small>}
@@ -134,28 +128,29 @@ function Questions({ session, disabled, ui, dirty, canAsk }: SessionProps & { ca
   }
 
   return <>
-    <div className="grid gap-1">
-      <div className="row"><small>已问 {turns.length} 题 · 还可问 {remaining} 题</small>
-        <progress aria-label="提问进度" value={turns.length} max={turns.length + remaining} /></div>
-      {!!focuses.length && <small>已问考点 · {focuses.join('、')}</small>}
-      {session.truncated && <small>本次仅使用{session.contextStart ? '第 ' + session.contextStart + ' 题起的' : '部分'}上下文，完整记录保留在本机。</small>}
+    <div className="interview-progress">
+      <small role="progressbar" aria-label="提问进度" aria-valuenow={turns.length} aria-valuemax={turns.length + remaining}>
+        已问 {turns.length} 题 · 还可问 {remaining} 题
+      </small>
+      {!!focuses.length && <details><summary>已问考点</summary><small>{focuses.join('、')}</small></details>}
     </div>
+    {session.truncated && <small>本次仅使用{session.contextStart ? '第 ' + session.contextStart + ' 题起的' : '部分'}上下文，完整记录保留在本机。</small>}
     {!!turns.length && <Conversation turns={turns} />}
-    {current && <div className={grantId ? 'interview-answer grid gap-2' : ''}>
+    {current && <div className={grantId ? 'answer-box interview-answer' : ''}>
       {!grantId && answer && <div className="project-note">
         <small>尚未提交，仅在本窗口保留</small>
         <p>{answer}</p>
       </div>}
-      {grantId && <textarea aria-label="面试回答" rows={4} maxLength={overLimit ? undefined : 4000}
-        value={answer} placeholder="用自己的话解释，尽量结合具体实现…" disabled={disabled}
+      {grantId && <textarea aria-label="面试回答" rows={1} maxLength={overLimit ? undefined : 4000}
+        value={answer} placeholder="写下回答…" disabled={disabled}
         onChange={event => {
           setAnswer(event.target.value)
           setDiscard(undefined)
         }} />}
-      {overLimit && <small role="alert">当前 {answer.length} 字，请精简至 4000 字以内再提交。</small>}
       {grantId && !discard && !disabled &&
         <InterviewVoice key={[sessionId, interviewId, current.turnId, grantId].join('/')} setBusy={setRecording}
           append={text => setAnswer(previous => previous ? previous + ' ' + text : text)} />}
+      {overLimit && <small role="alert">当前 {answer.length} 字，请精简至 4000 字以内再提交。</small>}
     </div>}
     {grantId && canAsk && !!remaining && <DirectionEditor key={grantId} sessionId={sessionId} interviewId={interviewId} grantId={grantId}
       onEditing={setEditingDirection} completed={session.revision} started={ui.started} prepared={ui.pending === 'next' && ui.progress?.completed === 1} />}
@@ -212,15 +207,15 @@ function InterviewView({ session, ui, disabled, dirty, rounds, ...access }: Sess
   const locked = controls.disabled || modified || again
   return <>
     <div className="interview-stages">
-      <div className="toolbar" role="group" aria-label="会话流程">
+      <div className="tabs" role="group" aria-label="会话流程">
         <button disabled={locked} aria-pressed={stage === 'interview'} onClick={() => { if (!asking) setTab('interview') }}>
-          <MessagesSquare />面试
+          面试
         </button>
         <button disabled={locked || asking} aria-pressed={stage === 'review'} onClick={() => setTab('review')}>
-          <ClipboardCheck />复盘
+          复盘
         </button>
         <button disabled={locked || !session.batch} aria-pressed={stage === 'cards'} onClick={() => setTab('cards')}>
-          <Layers />制卡{!!totalPending && ' ' + totalPending}
+          制卡{!!totalPending && ' ' + totalPending}
         </button>
       </div>
       {rounds.length > 1 ? <select aria-label="切换场次" disabled={controls.disabled}
@@ -229,7 +224,7 @@ function InterviewView({ session, ui, disabled, dirty, rounds, ...access }: Sess
         {rounds.map(round => <option key={round.interviewId} value={round.interviewId}>
           第 {round.number} 场 · {round.topic}
         </option>)}
-      </select> : <small className="truncate">第 {session.number} 场 · {session.topic}</small>}
+      </select> : <small className="truncate">第 {session.number} 场{session.number > 1 && ' · ' + session.topic}</small>}
     </div>
     <div className="interview-scope">
       {session.workspaceName && <span><FolderGit2 />{session.workspaceName}</span>}

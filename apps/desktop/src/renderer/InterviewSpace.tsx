@@ -1,4 +1,4 @@
-import { ChevronRight, Settings } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LayoutList, Pause, Settings, Settings2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { InterviewProject, SaveInterviewProject } from '../shared/interview'
 import type { WorkspaceSelection } from '../shared/library'
@@ -191,29 +191,40 @@ export function InterviewSpace({ showCards }: { showCards: () => void }) {
     })
   }
 
-  const title = session ? active?.title ?? session.topic : !project || view === 'new' ? '新建面试项目'
-    : view === 'settings' ? '项目设置' : view === 'start' ? '新建会话' : '面试项目'
   const controls = { go, disabled }
   return <>
     <Sidebar interview disabled={busy || !!ui.pending} switchSpace={() => go({ view: 'cards' })}>
       {index ? <ProjectSidebar {...controls} projects={index.projects} project={project} tree={index.tree}
         session={session} /> : <div className="grow" />}
-      <button className="settings" disabled={disabled || !!session?.grantId}
-        onClick={() => useView.setState({ settingsOpen: 'text' })}>
-        <Settings />模型设置
-      </button>
+      <div className="rail-footer">
+        <button aria-label="模型设置" title="模型设置" disabled={disabled || !!session?.grantId}
+          onClick={() => useView.setState({ settingsOpen: 'text' })}>
+          <Settings />设置
+        </button>
+        {project && <div className="toolbar">
+          <button aria-label="项目概览" title="项目概览" disabled={disabled} onClick={() => go({ view: 'home', id: project.id })}>
+            <LayoutList />
+          </button>
+          <button aria-label="项目设置" title="项目设置" disabled={disabled} onClick={() => go({ view: 'settings', id: project.id })}>
+            <Settings2 />
+          </button>
+        </div>}
+      </div>
     </Sidebar>
     <main className={collapsed ? 'interviews collapsed' : 'interviews'} aria-label="AI 面试">
       <header>
         <ToggleSidebar />
         {project && view !== 'new' && (session || view !== 'home') ?
           <button className="project-crumb" disabled={disabled} onClick={() => go({ view: 'home', id: project.id })}>
+            {!session && <ChevronLeft />}
             <span className="truncate">{project.name}</span>
-          </button> : <small>AI 面试</small>}
-        <ChevronRight size={14} className="quiet shrink-0" />
-        <strong className="truncate">{title}</strong>
-        {session?.grantId && <button className="ml-auto shrink-0" disabled={busy || (!!ui.pending && !ui.started)}
-          onClick={ui.pause}>暂停面试</button>}
+          </button> : <strong>AI 面试</strong>}
+        {session && <>
+          <ChevronRight size={14} className="quiet shrink-0" />
+          <h1 className="truncate">{active?.title ?? session.topic}</h1>
+        </>}
+        {session?.grantId && <button className="ml-auto shrink-0" aria-label="暂停面试" title="暂停面试"
+          disabled={busy || (!!ui.pending && !ui.started)} onClick={ui.pause}><Pause /></button>}
       </header>
       <section className="content" ref={content}>
         <div className="project interview-sheet grid gap-5">

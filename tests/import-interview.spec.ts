@@ -114,7 +114,7 @@ test('核对导入问答、恢复后无工具复盘、按题制卡并独立查�
       await button('闪卡').click()
       await button('全部卡片 1').click()
       await page.getByText('如何记录进度', { exact: true }).click()
-      await button('查看背面').click()
+      await button('翻页').click()
       await page.locator('summary').filter({ hasText: '导入问答来源' }).click()
       await expect(page.locator('.card-back')).toContainText(reference)
       await expect(page.locator('.card-back')).not.toContainText('仅第二题可见的答复')
